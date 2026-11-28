@@ -1,0 +1,68 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: flex-end;
+  margin-bottom: 1rem;
+  padding-bottom: 0.1rem;
+}
+
+.filters > :global(.field) {
+  min-width: 160px;
+  flex: 1 1 160px;
+}
+
+.filters > button {
+  margin-bottom: 1rem;
+}
+
+.tableCard {
+  padding: 0.25rem 0.75rem;
+}
+
+.captionCell {
+  max-width: 420px;
+  overflow-wrap: anywhere;
+}
+
+.lastError {
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--c-danger);
+}
+
+.actions {
+  gap: 0.35rem;
+}
+
+@media (max-width: 760px) {
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .table tr {
+    display: block;
+    border-bottom: 1px solid var(--c-border);
+    padding: 0.5rem 0;
+  }
+  .table td {
+    display: flex;
+    gap: 0.5rem;
+    border: 0;
+    padding: 0.25rem 0;
+  }
+  .table td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    min-width: 72px;
+    color: var(--c-text-muted);
+    font-size: 0.85rem;
+  }
+  .captionCell {
+    max-width: none;
+    flex-direction: column;
+  }
+}

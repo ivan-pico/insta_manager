@@ -1,0 +1,38 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.grid > :global(.card) {
+  margin: 0;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+.sectionHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.postList,
+.accountList {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+.postList > li + li {
+  border-top: 1px solid var(--c-border);
+}
+
+.accountRow {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.4rem 0;
+}
