@@ -1,0 +1,125 @@
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  background: var(--c-surface);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.brand {
+  font-weight: 800;
+  font-size: 1.1rem;
+  color: var(--c-primary);
+  text-decoration: none;
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.switcher {
+  min-width: 0;
+  max-width: 240px;
+}
+
+.menuButton {
+  display: none;
+  padding: 0.4rem 0.6rem;
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.nav {
+  width: 220px;
+  flex-shrink: 0;
+  background: var(--c-surface);
+  border-right: 1px solid var(--c-border);
+  padding: 1rem 0.5rem;
+}
+
+.nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navLink {
+  display: block;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-sm);
+  color: var(--c-text);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.navLink:hover {
+  background: var(--c-surface-2);
+  color: var(--c-text);
+}
+
+.active {
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 1.5rem;
+  max-width: 1200px;
+}
+
+.main:focus {
+  outline: none;
+}
+
+@media (max-width: 800px) {
+  .menuButton {
+    display: inline-flex;
+  }
+  .user {
+    display: none;
+  }
+  .nav {
+    display: none;
+    position: fixed;
+    top: 57px;
+    left: 0;
+    bottom: 0;
+    z-index: 30;
+    box-shadow: var(--shadow);
+  }
+  .navOpen {
+    display: block;
+  }
+  .main {
+    padding: 1rem;
+  }
+}
