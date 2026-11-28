@@ -1,0 +1,15 @@
+# Insta Manager
+
+Aplicación web para gestionar cuentas de Instagram. Primera fase: **publicar y programar contenido** (imágenes, carruseles, reels y stories) a través de la API oficial de Instagram.
+
+## Estructura
+- `server/` — API (Node 22, TypeScript, Fastify, SQLite) y programador de publicaciones.
+- `web/` — interfaz (React + Vite + TypeScript).
+- `docs/` — documentación: contrato de API, guía de configuración de la cuenta de Instagram, plan de QA y despliegue.
+
+## Documentación
+- [Contrato de la API interna](docs/API.md)
+- [Configurar la cuenta de Instagram](docs/CONFIGURACION_INSTAGRAM.md)
+
+## Estado
+En desarrollo (v0.1). Seguimiento de tareas en ClickUp → carpeta *Insta Manager*.
