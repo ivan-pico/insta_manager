@@ -152,21 +152,4 @@ export class AccountsRepo {
   delete(id: string): boolean {
     return this.db.prepare('DELETE FROM accounts WHERE id = ?').run(id).changes > 0;
   }
-
-  /**
-   * Cuentas cuyo token hay que renovar: caduca antes de `before`, o no conocemos la
-   * caducidad y el token tiene más de 24 h (Instagram exige esa antigüedad para renovar).
-   */
-  listNeedingRefresh(before: string, tokenOlderThan: string): AccountRow[] {
-    return this.db
-      .prepare(
-        `SELECT * FROM accounts
-         WHERE access_token_enc IS NOT NULL
-           AND (
-             (token_expires_at IS NOT NULL AND token_expires_at < @before)
-             OR (token_expires_at IS NULL AND token_updated_at IS NOT NULL AND token_updated_at < @older)
-           )`,
-      )
-      .all({ before, older: tokenOlderThan }) as AccountRow[];
-  }
 }

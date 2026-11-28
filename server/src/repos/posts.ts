@@ -119,6 +119,7 @@ export type PostFilters = {
 type Patchable = Partial<
   Pick<
     PostRow,
+    | 'account_id'
     | 'caption'
     | 'cover_url'
     | 'location_id'
@@ -139,6 +140,7 @@ type Patchable = Partial<
 >;
 
 const PATCHABLE: (keyof Patchable)[] = [
+  'account_id',
   'caption',
   'cover_url',
   'location_id',
