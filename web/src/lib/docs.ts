@@ -3,16 +3,15 @@ export const CONFIG_DOC_URL =
   'https://github.com/ivan-pico/insta_manager/blob/main/docs/CONFIGURACION_INSTAGRAM.md';
 
 /**
- * Anclas esperadas en la guía. Se corresponden con los encabezados
- * que GitHub convierte en anclas (minúsculas, guiones, sin tildes perdidas).
+ * Anclas de la guía: son los <a id> explícitos de docs/CONFIGURACION_INSTAGRAM.md.
  */
 export const CONFIG_DOC_ANCHORS = {
-  label: 'nombre-interno',
-  igUserId: 'id-de-usuario-de-instagram',
-  appId: 'app-id',
-  appSecret: 'app-secret',
+  label: 'datos-en-la-app',
+  igUserId: 'id-de-usuario',
+  appId: 'token-de-acceso',
+  appSecret: 'token-de-acceso',
   accessToken: 'token-de-acceso',
-  timezone: 'zona-horaria',
+  timezone: 'datos-en-la-app',
   apiMode: 'crear-app-meta',
 } as const;
 
