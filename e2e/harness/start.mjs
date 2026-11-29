@@ -48,7 +48,7 @@ const config = loadConfig({
   NODE_ENV: 'test',
   HOST: '127.0.0.1',
   PORT: String(E2E.port),
-  LOG_LEVEL: process.env.E2E_LOG_LEVEL ?? 'warn',
+  LOG_LEVEL: process.env.E2E_LOG_LEVEL ?? 'silent',
   PUBLIC_BASE_URL: serverUrl,
   ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   SESSION_SECRET: randomBytes(32).toString('hex'),

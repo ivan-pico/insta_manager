@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ADMIN } from './helpers';
 
 // Estas pruebas parten sin sesión.
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { 'X-Forwarded-For': '203.0.113.10' } });
 
 test.describe('Autenticación', () => {
   test('QA-001 login incorrecto muestra el error y no entra', async ({ page }) => {

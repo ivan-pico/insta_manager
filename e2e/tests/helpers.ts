@@ -90,7 +90,7 @@ export type TestAccount = ApiAccount & { token: string; igUsername: string };
 /** Crea una cuenta por API con un token que el simulador acepta. */
 export async function createAccount(
   request: APIRequestContext,
-  opts: { apiMode?: 'instagram_login' | 'facebook_login'; tokenKind?: 'igt' | 'fbt' | 'igx'; verify?: boolean; label?: string } = {},
+  opts: { apiMode?: 'instagram_login' | 'facebook_login'; tokenKind?: 'igt' | 'fbt' | 'igx'; verify?: boolean; label?: string; timezone?: string } = {},
 ): Promise<TestAccount> {
   const apiMode = opts.apiMode ?? 'instagram_login';
   const kind = opts.tokenKind ?? (apiMode === 'instagram_login' ? 'igt' : 'fbt');
@@ -104,7 +104,7 @@ export async function createAccount(
     appSecret: 'secreto-de-la-app-e2e',
     accessToken: token,
     apiMode,
-    timezone: TZ,
+    timezone: opts.timezone ?? TZ,
   });
   expect(status).toBe(201);
   if (opts.verify !== false) {
@@ -159,11 +159,11 @@ export async function uploadMediaApi(request: APIRequestContext, file: string, a
 
 // ---------------------------------------------------------------- Fechas (zona de la cuenta: Europe/Madrid)
 
-/** Fecha y hora "de pared" en Madrid de un instante: { date: 'yyyy-MM-dd', time: 'HH:mm' }. */
-export function madridParts(d: Date): { date: string; time: string } {
+/** Fecha y hora "de pared" en una zona (Madrid por defecto): { date: 'yyyy-MM-dd', time: 'HH:mm' }. */
+export function madridParts(d: Date, timeZone: string = TZ): { date: string; time: string } {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
-      timeZone: TZ,
+      timeZone,
       hourCycle: 'h23',
       year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
     })
@@ -198,8 +198,8 @@ export async function attach(page: Page, paths: string | string[]) {
   await expect(page.getByTestId(/^media-progress-/)).toHaveCount(0, { timeout: 30_000 });
 }
 
-export async function fillSchedule(page: Page, when: Date) {
-  const { date, time } = madridParts(when);
+export async function fillSchedule(page: Page, when: Date, timeZone: string = TZ) {
+  const { date, time } = madridParts(when, timeZone);
   await page.getByTestId('editor-date').fill(date);
   await page.getByTestId('editor-time').fill(time);
 }
