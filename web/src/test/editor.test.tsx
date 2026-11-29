@@ -278,4 +278,44 @@ describe('Editor: programar y publicar', () => {
     renderApp('/publicaciones/post_4');
     expect(await screen.findByTestId('post-readonly')).toHaveTextContent('Ver en Instagram');
   });
+
+  it('publicar ahora sobre una existente guarda y publica con un único PATCH con action', async () => {
+    const bodies = capturePosts();
+    const { user, router } = await openEditor('/publicaciones/post_1');
+    await user.click(screen.getByTestId('editor-publish-now'));
+    await user.click(within(await screen.findByTestId('publish-confirm-dialog')).getByTestId('confirm-accept'));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ method: 'PATCH', path: '/api/posts/post_1', action: 'publish_now', scheduledAt: null });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/publicaciones'));
+  });
+});
+
+describe('Editor: texto alternativo y colaboradores', () => {
+  it('envía altText y colaboradores en una imagen', async () => {
+    const bodies = capturePosts();
+    const { user } = await openEditor();
+    await upload(user, 1);
+    await user.type(screen.getByTestId('editor-alt-text'), 'Una playa al amanecer');
+    await user.type(screen.getByTestId('editor-collaborators'), '@ana, beto');
+    await user.click(screen.getByTestId('editor-save-draft'));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      action: 'draft',
+      altText: 'Una playa al amanecer',
+      collaborators: ['ana', 'beto'],
+    });
+  });
+
+  it('rechaza más de 3 colaboradores y oculta los campos en stories', async () => {
+    const bodies = capturePosts();
+    const { user } = await openEditor();
+    await user.type(screen.getByTestId('editor-collaborators'), '@a @b @c @d');
+    await user.click(screen.getByTestId('editor-save-draft'));
+    expect(await screen.findByText(/Máximo 3 colaboradores/)).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    await user.click(screen.getByTestId('editor-type-story'));
+    expect(screen.queryByTestId('editor-collaborators')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('editor-alt-text')).not.toBeInTheDocument();
+  });
 });

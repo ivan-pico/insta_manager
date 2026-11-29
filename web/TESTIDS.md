@@ -76,6 +76,8 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `editor-share-to-feed` | Checkbox «Compartir también en el feed» (solo reels) |
 | `editor-cover-url` | URL de portada (solo reels) |
 | `editor-caption` | Texto |
+| `editor-alt-text` | Texto alternativo (solo imágenes) |
+| `editor-collaborators` | Colaboradores, p. ej. `@ana @beto` (no en stories; máx. 3) |
 | `error-post-caption` | Error del texto |
 | `counter-chars`, `counter-hashtags`, `counter-mentions` | Contadores (`data-over="true"` si se supera el límite) |
 | `editor-date` / `editor-time` | Fecha y hora (zona horaria de la cuenta) |
@@ -107,7 +109,7 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `post-row-<id>` | Fila (`data-status`) |
 | `post-error-<id>` | `lastError` de una fallida |
 | `post-edit-<id>` / `post-view-<id>` | Editar (draft/scheduled/failed) o ver |
-| `post-cancel-<id>` | Cancelar (scheduled) |
+| `post-cancel-<id>` | Cancelar (draft, scheduled o failed) |
 | `post-retry-<id>` | Reintentar (failed) |
 | `post-permalink-<id>` | Enlace a Instagram (published) |
 | `post-delete-<id>` | Eliminar (todas salvo `publishing`; abre `confirm-dialog`) |
