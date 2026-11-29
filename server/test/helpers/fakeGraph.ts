@@ -43,6 +43,10 @@ export function fakeGraph(handler?: Handler) {
         },
       };
     }
+    if (call.method === 'GET' && call.params.fields === 'username,profile_picture_url,followers_count') {
+      // Facebook Login: GET /{ig-user-id}
+      return { body: { id: call.path.split('/').pop(), username: 'cuenta_demo', followers_count: 42 } };
+    }
     if (call.path.endsWith('/refresh_access_token')) {
       return { body: { access_token: 'token-renovado', token_type: 'bearer', expires_in: 5184000 } };
     }
