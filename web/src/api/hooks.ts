@@ -44,6 +44,7 @@ export function usePost(id: string | undefined) {
     queryKey: queryKeys.post(id ?? ''),
     queryFn: () => postsApi.get(id as string),
     enabled: Boolean(id),
+    refetchInterval: (query) => (query.state.data?.post.status === 'publishing' ? 2000 : false),
   });
 }
 
