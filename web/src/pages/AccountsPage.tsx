@@ -69,7 +69,9 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
   const [confirmDelete, setConfirmDelete] = useState(false);
   const alert = tokenAlert(account);
   const name = account.username ? `@${account.username}` : account.label;
-  const canRefresh = account.tokenExpiresAt !== null;
+  // Solo Instagram Login renueva tokens desde la API (aunque aún no se conozca su caducidad:
+  // el servidor la fija al renovar). Con Facebook Login el token no se renueva desde aquí.
+  const canRefresh = account.apiMode === 'instagram_login' && account.hasAccessToken;
 
   const run = async (action: typeof verify, ok: string) => {
     try {
@@ -94,7 +96,9 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
             {account.tokenExpiresAt
               ? ` · token hasta ${formatInTz(account.tokenExpiresAt, account.timezone, 'd MMM yyyy')}`
               : account.hasAccessToken
-                ? ' · token sin caducidad'
+                ? account.apiMode === 'instagram_login'
+                  ? ' · caducidad del token desconocida (renuévalo para fijarla)'
+                  : ' · token sin caducidad'
                 : ''}
           </p>
         </div>
@@ -124,7 +128,7 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
           className="btn btn-sm"
           onClick={() => run(refresh, 'Token renovado.')}
           disabled={!canRefresh || refresh.isPending}
-          title={canRefresh ? undefined : 'Este token no caduca: no hace falta renovarlo.'}
+          title={canRefresh ? undefined : 'Con Facebook Login el token no se renueva desde aquí.'}
           data-testid={`account-refresh-${account.id}`}
         >
           {refresh.isPending ? 'Renovando…' : 'Renovar token'}
@@ -143,7 +147,7 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
       </div>
       {!canRefresh && account.hasAccessToken && (
         <p className="small muted" style={{ margin: '8px 0 0' }}>
-          Este token no tiene fecha de caducidad, así que no hace falta renovarlo.
+          Con Facebook Login el token no se renueva desde aquí: si caduca, genera uno nuevo y edita la cuenta.
         </p>
       )}
       <ConfirmDialog
