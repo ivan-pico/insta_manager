@@ -1,0 +1,233 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.title {
+  margin: 0;
+  text-transform: capitalize;
+  flex: 1;
+}
+
+.viewToggle {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.legend {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  font-size: 0.85rem;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--c-border);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.dayName {
+  background: var(--c-surface-2);
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.35rem 0;
+  color: var(--c-text-muted);
+}
+
+.cell {
+  background: var(--c-surface);
+  min-height: 110px;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.week .cell {
+  min-height: 360px;
+}
+
+.outside {
+  background: #faf9fc;
+}
+
+.outside .dayNumber {
+  color: #8a849a;
+}
+
+.today .dayNumber {
+  background: var(--c-primary);
+  color: #fff;
+  border-radius: 999px;
+  padding: 0 0.45rem;
+}
+
+.dropTarget {
+  outline: 2px dashed var(--c-primary);
+  outline-offset: -3px;
+  background: var(--c-primary-soft);
+}
+
+.cellHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.dayNumber {
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.weekDayName {
+  text-transform: capitalize;
+  font-weight: 600;
+}
+
+.addButton {
+  border: 0;
+  background: transparent;
+  color: var(--c-text-muted);
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  opacity: 0;
+}
+
+.cell:hover .addButton,
+.addButton:focus-visible {
+  opacity: 1;
+}
+
+.addButton:hover {
+  background: var(--c-surface-2);
+}
+
+.chips {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.chip {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border-left: 3px solid;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip[draggable='true'] {
+  cursor: grab;
+}
+
+.chipTime {
+  font-weight: 700;
+}
+
+.chip_draft {
+  background: var(--st-draft-bg);
+  color: var(--st-draft-fg);
+  border-color: #8b8698;
+}
+.chip_scheduled {
+  background: var(--st-scheduled-bg);
+  color: var(--st-scheduled-fg);
+  border-color: #2563eb;
+}
+.chip_publishing {
+  background: var(--st-publishing-bg);
+  color: var(--st-publishing-fg);
+  border-color: #d97706;
+}
+.chip_published {
+  background: var(--st-published-bg);
+  color: var(--st-published-fg);
+  border-color: #16a34a;
+}
+.chip_failed {
+  background: var(--st-failed-bg);
+  color: var(--st-failed-fg);
+  border-color: #dc2626;
+}
+.chip_cancelled {
+  background: var(--st-cancelled-bg);
+  color: var(--st-cancelled-fg);
+  border-color: #9ca3af;
+  text-decoration: line-through;
+}
+
+.chip:hover {
+  filter: brightness(0.96);
+}
+
+@media (max-width: 700px) {
+  .cell {
+    min-height: 64px;
+    padding: 2px;
+  }
+  .chip {
+    font-size: 0;
+    height: 8px;
+    padding: 0;
+  }
+  .chip .chipTime {
+    font-size: 0;
+  }
+  .week {
+    grid-template-columns: 1fr;
+  }
+  .week .dayName {
+    display: none;
+  }
+  .week .cell {
+    min-height: 56px;
+  }
+  .week .chip {
+    font-size: 0.8rem;
+    height: auto;
+    padding: 3px 6px;
+  }
+  .week .chip .chipTime {
+    font-size: inherit;
+  }
+  .addButton {
+    opacity: 1;
+  }
+}

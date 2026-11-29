@@ -1,0 +1,13 @@
+.wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: linear-gradient(135deg, #ede7fb 0%, #fdf2f8 100%);
+}
+
+.card {
+  width: min(400px, 100%);
+  padding: 1.75rem;
+}

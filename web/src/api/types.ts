@@ -1,0 +1,104 @@
+// Tipos del contrato de la API (docs/API.md v0.1).
+
+export type User = { id: string; username: string };
+
+export type MeResponse = { user: User; csrfToken: string };
+
+export type AccountStatus = 'unverified' | 'ok' | 'token_expiring' | 'error';
+
+export type ApiMode = 'instagram_login' | 'facebook_login';
+
+export type Account = {
+  id: string;
+  label: string;
+  igUserId: string;
+  username: string | null;
+  profilePictureUrl: string | null;
+  followersCount: number | null;
+  appId: string;
+  hasAppSecret: boolean;
+  hasAccessToken: boolean;
+  tokenExpiresAt: string | null;
+  timezone: string;
+  apiMode: ApiMode;
+  status: AccountStatus;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AccountInput = {
+  label: string;
+  igUserId: string;
+  appId: string;
+  appSecret?: string;
+  accessToken?: string;
+  timezone?: string;
+  apiMode?: ApiMode;
+};
+
+export type PublishingLimit = { quotaUsage: number; quotaTotal: number };
+
+export type MediaKind = 'image' | 'video';
+
+export type Media = {
+  id: string;
+  accountId: string | null;
+  kind: MediaKind;
+  mimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  durationSec: number | null;
+  url: string;
+  createdAt: string;
+};
+
+export type PostType = 'image' | 'carousel' | 'reel' | 'story';
+export type PostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed' | 'cancelled';
+export type PostAction = 'draft' | 'schedule' | 'publish_now';
+
+export type Post = {
+  id: string;
+  accountId: string;
+  type: PostType;
+  caption: string;
+  mediaIds: string[];
+  shareToFeed: boolean;
+  coverUrl: string | null;
+  locationId: string | null;
+  scheduledAt: string | null;
+  status: PostStatus;
+  attempts: number;
+  lastError: string | null;
+  igMediaId: string | null;
+  permalink: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PostInput = {
+  accountId: string;
+  type: PostType;
+  caption: string;
+  mediaIds: string[];
+  shareToFeed?: boolean;
+  coverUrl?: string | null;
+  locationId?: string | null;
+  scheduledAt?: string | null;
+  action: PostAction;
+};
+
+export type PostFilters = {
+  accountId?: string;
+  status?: PostStatus;
+  from?: string;
+  to?: string;
+};
+
+export type ValidationDetail = { field: string; message: string };
+
+export type ApiErrorBody = {
+  error: { code: string; message: string; details?: ValidationDetail[] };
+};
