@@ -1,0 +1,4 @@
+.generated/
+.auth/
+playwright-report/
+test-results/
