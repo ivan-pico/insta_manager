@@ -72,7 +72,7 @@ describe('Cuentas', () => {
     expect(within(form).getByTestId('account-timezone')).toHaveValue('Europe/Madrid');
     expect(within(form).getByTestId('help-link-igUserId')).toHaveAttribute(
       'href',
-      'https://github.com/ivan-pico/insta_manager/blob/main/docs/CONFIGURACION_INSTAGRAM.md#id-de-usuario-de-instagram',
+      'https://github.com/ivan-pico/insta_manager/blob/main/docs/CONFIGURACION_INSTAGRAM.md#id-de-usuario',
     );
     expect(within(form).getByTestId('help-link-apiMode')).toHaveAttribute(
       'href',
