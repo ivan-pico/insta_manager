@@ -35,6 +35,14 @@ describe('Cuentas', () => {
     expect(within(card).getByText(/Facebook \/ Unified Login/)).toBeInTheDocument();
   });
 
+  it('permite renovar una cuenta de Instagram Login aunque no se conozca la caducidad', async () => {
+    const acc = db.accounts[1];
+    if (acc) Object.assign(acc, { apiMode: 'instagram_login', tokenExpiresAt: null, status: 'ok' });
+    renderApp('/cuentas');
+    const card = await screen.findByTestId('account-card-acc_2');
+    expect(within(card).getByTestId('account-refresh-acc_2')).toBeEnabled();
+  });
+
   it('al editar no reenvía secretos vacíos', async () => {
     const bodies = capture('patch', '/api/accounts/acc_1');
     const { user } = renderApp('/cuentas');

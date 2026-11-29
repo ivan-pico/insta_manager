@@ -67,6 +67,10 @@ export type Post = {
   shareToFeed: boolean;
   coverUrl: string | null;
   locationId: string | null;
+  /** Texto alternativo (solo imágenes, máx. 1000 caracteres). */
+  altText: string | null;
+  /** Usernames de colaboradores sin @ (máx. 3; no en stories). */
+  collaborators: string[];
   scheduledAt: string | null;
   status: PostStatus;
   attempts: number;
@@ -86,13 +90,16 @@ export type PostInput = {
   shareToFeed?: boolean;
   coverUrl?: string | null;
   locationId?: string | null;
+  altText?: string | null;
+  collaborators?: string[];
   scheduledAt?: string | null;
   action: PostAction;
 };
 
 export type PostFilters = {
   accountId?: string;
-  status?: PostStatus;
+  /** Uno o varios estados (el servidor admite una lista separada por comas). */
+  status?: PostStatus | PostStatus[];
   from?: string;
   to?: string;
 };

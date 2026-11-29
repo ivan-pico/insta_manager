@@ -37,6 +37,9 @@ describe('texto', () => {
   it('cuenta hashtags y menciones', () => {
     expect(countHashtags('#uno #dos texto#no #tres_3 #España')).toBe(4);
     expect(countMentions('@ana y @luis.p, correo a@b.com')).toBe(2);
+    // Mismos casos que web/src/test/rules.test.ts: cliente y servidor deben coincidir.
+    expect(countHashtags('#uno #dos&#tres a#cuatro #cinco_6 #ñandú')).toBe(4);
+    expect(countMentions('@a @b.c correo@dominio.com @_x')).toBe(3);
   });
 
   it('límite de 2200 caracteres (emojis cuentan como uno)', () => {

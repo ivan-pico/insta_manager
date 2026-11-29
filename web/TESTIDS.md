@@ -49,7 +49,7 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `account-alert-<id>` | Aviso de token caducado o a punto de caducar, o de error |
 | `account-quota-<id>` | Uso de la cuota (`x/total publicaciones en 24 h`, el total lo da el servidor) |
 | `account-verify-<id>` | «Probar conexión» |
-| `account-refresh-<id>` | «Renovar token» (deshabilitado si `tokenExpiresAt` es null) |
+| `account-refresh-<id>` | «Renovar token» (deshabilitado en `facebook_login`) |
 | `account-edit-<id>` / `account-delete-<id>` | Editar / eliminar |
 | `account-form` | Formulario para añadir o editar |
 | `account-label`, `account-apiMode`, `account-igUserId`, `account-appId`, `account-appSecret`, `account-accessToken`, `account-timezone` | Campos |
@@ -76,6 +76,8 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `editor-share-to-feed` | Checkbox «Compartir también en el feed» (solo reels) |
 | `editor-cover-url` | URL de portada (solo reels) |
 | `editor-caption` | Texto |
+| `editor-alt-text` | Texto alternativo (solo imágenes) |
+| `editor-collaborators` | Colaboradores, p. ej. `@ana @beto` (no en stories; máx. 3) |
 | `error-post-caption` | Error del texto |
 | `counter-chars`, `counter-hashtags`, `counter-mentions` | Contadores (`data-over="true"` si se supera el límite) |
 | `editor-date` / `editor-time` | Fecha y hora (zona horaria de la cuenta) |
@@ -107,7 +109,7 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `post-row-<id>` | Fila (`data-status`) |
 | `post-error-<id>` | `lastError` de una fallida |
 | `post-edit-<id>` / `post-view-<id>` | Editar (draft/scheduled/failed) o ver |
-| `post-cancel-<id>` | Cancelar (scheduled) |
+| `post-cancel-<id>` | Cancelar (draft, scheduled o failed) |
 | `post-retry-<id>` | Reintentar (failed) |
 | `post-permalink-<id>` | Enlace a Instagram (published) |
 | `post-delete-<id>` | Eliminar (todas salvo `publishing`; abre `confirm-dialog`) |

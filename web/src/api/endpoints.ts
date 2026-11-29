@@ -36,8 +36,10 @@ export const accountsApi = {
 
 // --- Publicaciones ---
 export const postsApi = {
-  list: (filters: PostFilters) =>
-    apiRequest<{ posts: Post[] }>('/api/posts', { query: filters }).then((r) => r.posts),
+  list: ({ status, ...rest }: PostFilters) =>
+    apiRequest<{ posts: Post[] }>('/api/posts', {
+      query: { ...rest, status: Array.isArray(status) ? status.join(',') : status },
+    }).then((r) => r.posts),
   get: (id: string) => apiRequest<{ post: Post; media: Media[] }>(`/api/posts/${id}`),
   create: (input: PostInput) =>
     apiRequest<{ post: Post }>('/api/posts', { method: 'POST', body: input }).then((r) => r.post),

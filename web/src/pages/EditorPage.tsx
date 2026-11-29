@@ -19,10 +19,12 @@ import {
   captionErrors,
   captionLength,
   countHashtags,
+  collaboratorErrors,
   countMentions,
   kindFromMime,
   mediaCountError,
   mediaItemErrors,
+  parseCollaborators,
   scheduleError,
 } from '../lib/rules';
 import styles from './editor/Editor.module.css';
@@ -32,7 +34,8 @@ import { itemFromMedia, newItemKey, type EditorItem } from './editor/types';
 
 const TYPES: PostType[] = ['image', 'carousel', 'reel', 'story'];
 
-const schema = z.object({
+const schema = z
+  .object({
   accountId: z.string().min(1, 'Elige una cuenta.'),
   type: z.enum(['image', 'carousel', 'reel', 'story']),
   caption: z.string().superRefine((caption, ctx) => {
@@ -44,9 +47,16 @@ const schema = z.object({
     .string()
     .trim()
     .refine((v) => !v || /^https?:\/\/\S+$/.test(v), 'Debe ser una URL que empiece por http:// o https://.'),
+  altText: z.string().max(LIMITS.altTextChars, `Máximo ${LIMITS.altTextChars} caracteres.`),
+  collaborators: z.string(),
   date: z.string(),
   time: z.string(),
-});
+  })
+  .superRefine((v, ctx) => {
+    if (v.type === 'story') return;
+    const errs = collaboratorErrors(v.type, parseCollaborators(v.collaborators));
+    if (errs.length) ctx.addIssue({ code: 'custom', path: ['collaborators'], message: errs.join(' ') });
+  });
 type FormValues = z.infer<typeof schema>;
 
 const SERVER_FIELD: Record<string, keyof FormValues> = {
@@ -55,8 +65,14 @@ const SERVER_FIELD: Record<string, keyof FormValues> = {
   caption: 'caption',
   shareToFeed: 'shareToFeed',
   coverUrl: 'coverUrl',
+  altText: 'altText',
+  collaborators: 'collaborators',
   scheduledAt: 'date',
 };
+
+/** `collaborators.0` → `collaborators`; el resto se queda igual. */
+const serverFieldKey = (field: string): keyof FormValues | undefined =>
+  SERVER_FIELD[field] ?? SERVER_FIELD[field.split('.')[0] ?? ''];
 
 function Counter({ label, value, max, testId }: { label: string; value: number; max: number; testId: string }) {
   const over = value > max;
@@ -103,6 +119,8 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
       caption: post?.caption ?? '',
       shareToFeed: post?.shareToFeed ?? true,
       coverUrl: post?.coverUrl ?? '',
+      altText: post?.altText ?? '',
+      collaborators: (post?.collaborators ?? []).map((c) => `@${c}`).join(' '),
       date: initialSchedule.date,
       time: initialSchedule.time,
     },
@@ -231,6 +249,8 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
       mediaIds: items.map((i) => i.media?.id).filter((id): id is string => Boolean(id)),
       shareToFeed: v.type === 'reel' ? v.shareToFeed : false,
       coverUrl: v.type === 'reel' && v.coverUrl.trim() ? v.coverUrl.trim() : null,
+      altText: v.type === 'image' && v.altText.trim() ? v.altText.trim() : null,
+      collaborators: v.type === 'story' ? [] : parseCollaborators(v.collaborators),
       scheduledAt: action === 'schedule' ? zonedInputsToUtc(v.date, v.time, timezone) : null,
       action,
     };
@@ -246,7 +266,7 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
       if (err instanceof ApiError && err.details.length) {
         const unknown: string[] = [];
         for (const d of err.details) {
-          const field = SERVER_FIELD[d.field];
+          const field = serverFieldKey(d.field);
           if (field) setError(field, { type: 'server', message: d.message });
           else if (d.field.startsWith('mediaIds') || d.field.startsWith('media')) setServerMediaError(d.message);
           else unknown.push(d.message);
@@ -412,6 +432,40 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
             <Counter label="Hashtags" value={countHashtags(caption)} max={LIMITS.hashtags} testId="counter-hashtags" />
             <Counter label="Menciones" value={countMentions(caption)} max={LIMITS.mentions} testId="counter-mentions" />
           </div>
+          {type === 'image' && (
+            <Field
+              label="Texto alternativo (opcional)"
+              htmlFor="post-alt"
+              help="Describe la imagen para personas con discapacidad visual. Máximo 1000 caracteres."
+              error={errors.altText?.message}
+            >
+              <textarea
+                className="textarea"
+                rows={2}
+                {...describedBy('post-alt', { help: true, error: errors.altText?.message })}
+                {...register('altText')}
+                data-testid="editor-alt-text"
+              />
+            </Field>
+          )}
+          {type !== 'story' && (
+            <Field
+              label="Colaboradores (opcional)"
+              htmlFor="post-collaborators"
+              help="Hasta 3 cuentas de Instagram, separadas por espacios o comas: @cuenta1 @cuenta2."
+              error={errors.collaborators?.message}
+            >
+              <input
+                className="input"
+                type="text"
+                autoComplete="off"
+                placeholder="@cuenta1 @cuenta2"
+                {...describedBy('post-collaborators', { help: true, error: errors.collaborators?.message })}
+                {...register('collaborators')}
+                data-testid="editor-collaborators"
+              />
+            </Field>
+          )}
         </section>
 
         <section className="card" aria-labelledby="schedule-title">

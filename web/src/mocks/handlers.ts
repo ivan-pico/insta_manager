@@ -282,7 +282,7 @@ export const handlers = [
       const to = url.searchParams.get('to');
       const posts = db.posts.filter((p) => {
         if (accountId && p.accountId !== accountId) return false;
-        if (status && p.status !== status) return false;
+        if (status && !status.split(',').includes(p.status)) return false;
         const date = p.publishedAt ?? p.scheduledAt;
         if ((from || to) && !date) return false;
         if (from && date && date < from) return false;
@@ -317,6 +317,8 @@ export const handlers = [
         shareToFeed: body.type === 'reel' ? Boolean(body.shareToFeed) : false,
         coverUrl: body.coverUrl ?? null,
         locationId: body.locationId ?? null,
+        altText: body.altText ?? null,
+        collaborators: body.collaborators ?? [],
         scheduledAt: body.action === 'schedule' ? (body.scheduledAt ?? null) : null,
         status: statusFor(body.action, 'draft'),
         attempts: 0,

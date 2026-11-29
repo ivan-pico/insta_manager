@@ -87,6 +87,8 @@ export function createSeed(): MockDb {
     shareToFeed: false,
     coverUrl: null,
     locationId: null,
+    altText: null,
+    collaborators: [],
     attempts: 0,
     lastError: null,
     igMediaId: null,

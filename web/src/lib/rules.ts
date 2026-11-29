@@ -16,6 +16,11 @@ export const LIMITS = {
   reelMaxSec: 15 * 60,
   storyMinSec: 3,
   storyMaxSec: 60,
+  carouselVideoMaxBytes: 300 * 1024 * 1024,
+  carouselVideoMinSec: 3,
+  carouselVideoMaxSec: 60,
+  altTextChars: 1000,
+  collaborators: 3,
   scheduleMinMs: 2 * 60 * 1000,
   scheduleMaxDays: 75,
 } as const;
@@ -79,16 +84,27 @@ export function mediaItemErrors(type: PostType, m: MediaMeta): string[] {
   } else {
     if (type === 'image') errors.push('Una publicación de imagen no admite vídeo.');
     if (!VIDEO_MIME.includes(m.mimeType)) errors.push('Los vídeos deben ser MP4 o MOV.');
-    const maxBytes = type === 'story' ? LIMITS.storyVideoMaxBytes : LIMITS.reelMaxBytes;
+    const maxBytes =
+      type === 'story'
+        ? LIMITS.storyVideoMaxBytes
+        : type === 'carousel'
+          ? LIMITS.carouselVideoMaxBytes
+          : LIMITS.reelMaxBytes;
     if (m.sizeBytes > maxBytes) errors.push(`El vídeo supera ${fmtMb(maxBytes)}.`);
     if (m.durationSec != null) {
       const [min, max] =
-        type === 'story' ? [LIMITS.storyMinSec, LIMITS.storyMaxSec] : [LIMITS.reelMinSec, LIMITS.reelMaxSec];
+        type === 'story'
+          ? [LIMITS.storyMinSec, LIMITS.storyMaxSec]
+          : type === 'carousel'
+            ? [LIMITS.carouselVideoMinSec, LIMITS.carouselVideoMaxSec]
+            : [LIMITS.reelMinSec, LIMITS.reelMaxSec];
       if (m.durationSec < min || m.durationSec > max)
         errors.push(
           type === 'story'
             ? `El vídeo de una story debe durar entre ${min} y ${max} s.`
-            : 'El vídeo debe durar entre 3 s y 15 min.',
+            : type === 'carousel'
+              ? `Los vídeos de un carrusel deben durar entre ${min} y ${max} s.`
+              : 'El vídeo debe durar entre 3 s y 15 min.',
         );
     }
   }
@@ -119,4 +135,25 @@ export function scheduleError(iso: string, now: Date = new Date()): string | nul
   if (t > now.getTime() + LIMITS.scheduleMaxDays * 24 * 60 * 60 * 1000)
     return `Solo se puede programar hasta ${LIMITS.scheduleMaxDays} días vista.`;
   return null;
+}
+
+const USERNAME_RE = /^[A-Za-z0-9._]{1,30}$/;
+
+/** Convierte "@a, b  c" en ["a", "b", "c"] (sin @, sin vacíos). */
+export function parseCollaborators(text: string): string[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((c) => c.trim().replace(/^@/, ''))
+    .filter(Boolean);
+}
+
+/** Errores de la lista de colaboradores (mismas reglas que el servidor). */
+export function collaboratorErrors(type: PostType, list: string[]): string[] {
+  const errors: string[] = [];
+  if (list.length === 0) return errors;
+  if (type === 'story') errors.push('Las stories no admiten colaboradores.');
+  if (list.length > LIMITS.collaborators) errors.push(`Máximo ${LIMITS.collaborators} colaboradores.`);
+  for (const c of list) if (!USERNAME_RE.test(c)) errors.push(`«${c}» no es un nombre de usuario válido.`);
+  if (new Set(list.map((c) => c.toLowerCase())).size !== list.length) errors.push('Hay colaboradores repetidos.');
+  return errors;
 }

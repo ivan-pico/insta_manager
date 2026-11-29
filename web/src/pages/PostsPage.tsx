@@ -57,7 +57,7 @@ function PostRow({ post, timezone, onDelete }: { post: Post; timezone: string; o
               Ver
             </Link>
           )}
-          {post.status === 'scheduled' && (
+          {editable && (
             <button
               type="button"
               className="btn btn-sm"

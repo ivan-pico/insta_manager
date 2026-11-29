@@ -30,7 +30,13 @@ export function usePublishingLimit(accountId: string, enabled = true) {
 }
 
 export function usePosts(filters: PostFilters, enabled = true) {
-  return useQuery({ queryKey: queryKeys.postList(filters), queryFn: () => postsApi.list(filters), enabled });
+  return useQuery({
+    queryKey: queryKeys.postList(filters),
+    queryFn: () => postsApi.list(filters),
+    enabled,
+    // Mientras haya algo publicándose se consulta el resultado (el servidor publica en segundo plano).
+    refetchInterval: (query) => (query.state.data?.some((p) => p.status === 'publishing') ? 2000 : false),
+  });
 }
 
 export function usePost(id: string | undefined) {
@@ -38,6 +44,7 @@ export function usePost(id: string | undefined) {
     queryKey: queryKeys.post(id ?? ''),
     queryFn: () => postsApi.get(id as string),
     enabled: Boolean(id),
+    refetchInterval: (query) => (query.state.data?.post.status === 'publishing' ? 2000 : false),
   });
 }
 
@@ -63,12 +70,8 @@ export function useSavePost() {
   return useMutation({
     mutationFn: async ({ id, input }: { id?: string; input: PostInput }): Promise<Post> => {
       if (!id) return postsApi.create(input);
-      if (input.action === 'publish_now') {
-        // Se guardan los cambios y después se lanza la publicación inmediata.
-        const { action: _ignored, ...fields } = input;
-        await postsApi.update(id, { ...fields, scheduledAt: null });
-        return postsApi.publish(id);
-      }
+      // PATCH con `action` guarda los cambios y cambia de estado en una sola petición
+      // (también con `publish_now`: el servidor valida y lanza la publicación).
       return postsApi.update(id, input);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.posts }),
