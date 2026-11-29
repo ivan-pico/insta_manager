@@ -110,7 +110,10 @@ export class Scheduler {
   private run(post: PostWithMedia): Promise<void> {
     const existing = this.inFlight.get(post.id);
     if (existing) return existing;
-    const p = this.publishClaimed(post).finally(() => this.inFlight.delete(post.id));
+    // Solo se publica lo que está realmente reclamado (`publishing`) en la BD.
+    const fresh = this.ctx.posts.get(post.id);
+    if (!fresh || fresh.status !== 'publishing') return Promise.resolve();
+    const p = this.publishClaimed(fresh).finally(() => this.inFlight.delete(post.id));
     this.inFlight.set(post.id, p);
     return p;
   }

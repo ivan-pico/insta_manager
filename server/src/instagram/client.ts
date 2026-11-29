@@ -384,13 +384,8 @@ export class InstagramClient {
     await this.waitForContainer(containerId, accessToken);
     const mediaId = await this.publishContainer(igUserId, accessToken, containerId);
 
-    let permalink: string | null = null;
-    try {
-      permalink = await this.getPermalink(mediaId, accessToken);
-    } catch {
-      // Ya está publicado: no obtener el permalink no es un fallo de publicación.
-      permalink = null;
-    }
+    // Ya está publicado: no obtener el permalink no es un fallo de publicación.
+    const permalink = await this.getPermalink(mediaId, accessToken).catch(() => null);
     return { containerId, mediaId, permalink };
   }
 }
