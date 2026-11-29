@@ -13,7 +13,7 @@ Este documento es el contrato entre `server/` (Fastify) y `web/` (React). Si un 
 `GET /api/health` → `{ "status": "ok", "version": "0.1.0" }`
 
 ## Autenticación
-- `POST /api/auth/login` `{ username, password }` → `200 { user: { id, username } }` + cookie. `401 INVALID_CREDENTIALS`, `429 TOO_MANY_ATTEMPTS`.
+- `POST /api/auth/login` `{ username, password }` → `200 { user: { id, username } }` + cookie. `401 INVALID_CREDENTIALS`, `429 TOO_MANY_ATTEMPTS` (máximo 5 peticiones de login por IP cada 15 minutos, sean correctas o no).
 - `POST /api/auth/logout` → `204`.
 - `GET /api/auth/me` → `{ user: { id, username }, csrfToken }`.
 - `POST /api/auth/password` `{ currentPassword, newPassword }` → `204`.
