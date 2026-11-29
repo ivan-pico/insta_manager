@@ -1,0 +1,22 @@
+services:
+  insta-manager:
+    build: .
+    image: insta-manager:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      # Rutas y puerto dentro del contenedor (prevalecen sobre los valores de .env)
+      PORT: "3000"
+      DATABASE_PATH: /app/data/insta-manager.sqlite
+      UPLOADS_DIR: /app/data/uploads
+      # Detrás de un proxy inverso con HTTPS (Caddy, Nginx, Traefik...)
+      TRUST_PROXY: "true"
+    ports:
+      # Solo en localhost: publica el servicio a Internet a través del proxy HTTPS.
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - insta-data:/app/data
+
+volumes:
+  insta-data:

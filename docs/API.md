@@ -6,6 +6,7 @@ Este documento es el contrato entre `server/` (Fastify) y `web/` (React). Si un 
 - Autenticación: cookie de sesión `im_session` (httpOnly, SameSite=Lax). Todas las rutas excepto `POST /api/auth/login`, `GET /api/health` y `GET /media/*` exigen sesión → si no, `401`.
 - CSRF: las peticiones que modifican datos deben enviar la cabecera `X-CSRF-Token` con el valor devuelto por `GET /api/auth/me`.
 - Errores: `{ "error": { "code": "STRING_CODE", "message": "texto legible en español" } }` con el código HTTP adecuado.
+  Códigos comunes: `401 UNAUTHORIZED` (sin sesión), `403 CSRF_INVALID`, `404 NOT_FOUND`, `422 VALIDATION_ERROR` (con `details`), `409` (conflictos de estado, ver cada ruta), `502 INSTAGRAM_ERROR` (la API de Instagram devolvió un error; `message` lleva el detalle), `500 INTERNAL_ERROR`.
 - Fechas: ISO 8601 en UTC (`2026-12-01T09:30:00.000Z`). La zona horaria de visualización va aparte (`timezone`, IANA).
 
 ## Salud
@@ -28,6 +29,7 @@ type Account = {
   username: string | null;     // rellenado al verificar
   profilePictureUrl: string | null;
   followersCount: number | null;
+  apiMode: "instagram_login" | "facebook_login"; // por defecto "instagram_login"
   appId: string;
   hasAppSecret: boolean;       // los secretos nunca se devuelven
   hasAccessToken: boolean;
@@ -39,12 +41,22 @@ type Account = {
 };
 ```
 - `GET /api/accounts` → `{ accounts: Account[] }`
-- `POST /api/accounts` `{ label, igUserId, appId, appSecret, accessToken, timezone? }` → `201 { account }`
-- `PATCH /api/accounts/:id` (mismos campos, todos opcionales; secretos vacíos = no cambiar) → `{ account }`
-- `DELETE /api/accounts/:id` → `204`
-- `POST /api/accounts/:id/verify` → `{ account }` (llama a la API de Instagram, actualiza username/foto/seguidores/estado)
-- `POST /api/accounts/:id/refresh-token` → `{ account }`
-- `GET /api/accounts/:id/publishing-limit` → `{ quotaUsage: number, quotaTotal: number }`
+- `POST /api/accounts` `{ label, igUserId, appId, appSecret?, accessToken, timezone?, apiMode? }` → `201 { account }` (`status: "unverified"`)
+- `GET /api/accounts/:id` → `{ account }`
+- `PATCH /api/accounts/:id` (mismos campos, todos opcionales; secretos vacíos o `null` = no cambiar) → `{ account }`. Cambiar `igUserId`, `apiMode` o `accessToken` devuelve la cuenta a `unverified`; un token nuevo borra `tokenExpiresAt`.
+- `DELETE /api/accounts/:id` → `204` (borra también sus publicaciones). `409 ACCOUNT_BUSY` si hay una publicación en curso.
+- `POST /api/accounts/:id/verify` → `{ account }` (llama a la API de Instagram, actualiza username/foto/seguidores/estado). Errores: `502 INSTAGRAM_ERROR` (la cuenta queda en `error` si no es transitorio, con `lastError`), `422 ACCOUNT_MISMATCH` (en `instagram_login`, el `user_id` del token no coincide con `igUserId`).
+- `POST /api/accounts/:id/refresh-token` → `{ account }`. Solo `instagram_login`; en `facebook_login` → `422 TOKEN_REFRESH_UNSUPPORTED`. Token ya caducado → `422 TOKEN_EXPIRED`. Error de Instagram → `502 INSTAGRAM_ERROR`.
+- `GET /api/accounts/:id/publishing-limit` → `{ quotaUsage: number, quotaTotal: number }` (`quotaTotal` es `config.quota_total` de la API, no un valor fijo). Error → `502 INSTAGRAM_ERROR`.
+- Sin token guardado, verify/refresh/limit → `422 MISSING_ACCESS_TOKEN`.
+
+### Modos de API (`apiMode`)
+- `instagram_login` — "Instagram API with Instagram Login". Host `graph.instagram.com`. Verificación con `GET /me?fields=user_id,username,profile_picture_url,followers_count,account_type` (`igUserId` debe ser el `user_id`). Renovación con `GET /refresh_access_token?grant_type=ig_refresh_token` (token ≥ 24 h y no caducado).
+- `facebook_login` — Facebook Login for Business / token de usuario de sistema. Host `graph.facebook.com`. Verificación con `GET /{igUserId}?fields=username,profile_picture_url,followers_count`. El token no se renueva automáticamente; si no tiene `tokenExpiresAt` se considera sin caducidad.
+- La publicación usa en ambos modos `POST /{igUserId}/media` y `POST /{igUserId}/media_publish`.
+
+### Renovación automática
+Una tarea diaria renueva los tokens `instagram_login` que caducan en < 10 días (o sin caducidad conocida y con > 24 h). Si falla y el token sigue vigente → `token_expiring`; si ha caducado → `error`. En `facebook_login` con caducidad < 10 días → `token_expiring` (renovación manual).
 
 ## Medios
 ```ts
@@ -57,9 +69,12 @@ type Media = {
   createdAt: string;
 };
 ```
-- `POST /api/media` multipart campo `file` → `201 { media }`. `400 UNSUPPORTED_MEDIA`, `413 FILE_TOO_LARGE`.
+- `POST /api/media` multipart campo `file` (y opcional `accountId`) → `201 { media }`. `400 UNSUPPORTED_MEDIA`, `413 FILE_TOO_LARGE`, `422` si `accountId` no existe.
+  - El tipo se detecta por el contenido (magic bytes): JPEG, PNG, WebP, MP4, MOV. PNG y WebP se convierten a JPEG (Instagram solo acepta JPEG), así que `mimeType` de una imagen siempre es `image/jpeg`.
+  - Máximo 300 MB por subida; imágenes ≤ 8 MB (tras la conversión). Aspecto y duración se validan al crear/programar la publicación, porque dependen del tipo (las stories admiten cualquier aspecto).
+  - Vídeo: `width`/`height`/`durationSec` con ffprobe; si no está disponible quedan `null` y no se valida la duración.
 - `GET /api/media/:id` → `{ media }`
-- `DELETE /api/media/:id` → `204` (`409 MEDIA_IN_USE` si lo usa una publicación pendiente)
+- `DELETE /api/media/:id` → `204` (`409 MEDIA_IN_USE` si lo usa una publicación en `draft`, `scheduled`, `publishing` o `failed`)
 - `GET /media/:filename` → archivo estático, sin autenticación (Instagram lo descarga desde aquí).
 
 ## Publicaciones
@@ -73,7 +88,9 @@ type Post = {
   mediaIds: string[];          // ordenados; carousel 2-10; image/reel/story 1
   shareToFeed: boolean;        // solo reels
   coverUrl: string | null;     // portada opcional de reel
-  locationId: string | null;
+  locationId: string | null;   // no admitido en stories
+  altText: string | null;      // texto alternativo; solo type "image", máx. 1000 caracteres
+  collaborators: string[];     // usernames (sin @), máx. 3; no admitido en stories
   scheduledAt: string | null;  // UTC; null = borrador o "publicar ahora"
   status: PostStatus;
   attempts: number;
@@ -84,18 +101,29 @@ type Post = {
   createdAt: string; updatedAt: string;
 };
 ```
-- `GET /api/posts?accountId=&status=&from=&to=` → `{ posts: Post[] }` (`from`/`to` filtran por `scheduledAt` o `publishedAt`)
+- `GET /api/posts?accountId=&status=&from=&to=` → `{ posts: Post[] }` (`from`/`to` filtran por `scheduledAt` o `publishedAt`; `status` admite varios separados por comas, p. ej. `status=scheduled,failed`). Orden: más recientes primero por `scheduledAt` → `publishedAt` → `createdAt`.
 - `GET /api/posts/:id` → `{ post, media: Media[] }`
-- `POST /api/posts` `{ accountId, type, caption, mediaIds, shareToFeed?, coverUrl?, locationId?, scheduledAt?, action: "draft" | "schedule" | "publish_now" }` → `201 { post }`. `422 VALIDATION_ERROR` con `details: [{ field, message }]`.
-- `PATCH /api/posts/:id` (solo si `draft`, `scheduled` o `failed`) → `{ post }`
-- `POST /api/posts/:id/publish` → `202 { post }` (publica ya)
-- `POST /api/posts/:id/cancel` → `{ post }`
-- `POST /api/posts/:id/retry` → `202 { post }`
-- `DELETE /api/posts/:id` → `204` (no permitido en `publishing`)
+- `POST /api/posts` `{ accountId, type, caption, mediaIds, shareToFeed?, coverUrl?, locationId?, altText?, collaborators?, scheduledAt?, action: "draft" | "schedule" | "publish_now" }` → `201 { post }`. `422 VALIDATION_ERROR` con `details: [{ field, message }]` (`field` como `caption`, `scheduledAt`, `mediaIds.0`...).
+  - `draft`: validación ligera (texto, existencia de medios, campos); no exige número de medios ni fecha.
+  - `schedule`: validación completa + `scheduledAt` obligatorio → `status: "scheduled"`.
+  - `publish_now`: validación completa → `status: "publishing"`, `scheduledAt: null`; se publica en segundo plano (consulta `GET /api/posts/:id` para ver el resultado).
+  - `shareToFeed` por defecto `true` en reels (siempre `false` en otros tipos).
+- `PATCH /api/posts/:id` (solo si `draft`, `scheduled` o `failed`; si no, `409 POST_NOT_EDITABLE`) → `{ post }`. Mismos campos que el POST, todos opcionales, y `action` opcional: sin `action` conserva el estado; `action` cambia de estado como en el POST. Editar una programada sin cambiar `scheduledAt` no vuelve a exigir la antelación mínima.
+- `POST /api/posts/:id/publish` → `202 { post }` (publica ya; desde `draft`, `scheduled` o `failed`; si no, `409 INVALID_STATUS`)
+- `POST /api/posts/:id/cancel` → `{ post }` (desde `draft`, `scheduled` o `failed`; si no, `409 INVALID_STATUS`)
+- `POST /api/posts/:id/retry` → `202 { post }` (solo desde `failed`; reinicia `attempts` a 0)
+- `DELETE /api/posts/:id` → `204` (`409 POST_PUBLISHING` en `publishing`)
+
+### Programador
+- Cada 30 s publica las `scheduled` vencidas (`scheduledAt <= ahora`). Los contenedores de Instagram se crean en el momento de publicar (caducan a las 24 h).
+- Errores transitorios (límites, caídas, timeouts): vuelve a `scheduled` y reintenta con backoff exponencial (1, 2 y 4 min), máximo 3 reintentos; `attempts` cuenta los intentos y `lastError` indica el reintento programado. Errores permanentes → `failed`.
+- Si el servidor se reinicia a mitad de una publicación: si aún no se había creado el contenedor vuelve a `scheduled`; si ya se había enviado a Instagram pasa a `failed` con un aviso para comprobarlo antes de reintentar (nunca se publica dos veces).
 
 ## Reglas de validación (compartidas)
 - `caption` ≤ 2200 caracteres y ≤ 30 hashtags; ≤ 20 menciones.
 - Imagen: JPEG, ≤ 8 MB, relación de aspecto entre 4:5 y 1.91:1 (stories: cualquiera, recomendada 9:16).
 - Vídeo (reel/story): MP4/MOV, ≤ 300 MB (reel) / ≤ 100 MB (story), 3 s – 15 min (reel), 3 – 60 s (story).
 - `scheduledAt` debe ser al menos 2 minutos en el futuro y como mucho 75 días después.
-- Carrusel: 2 a 10 elementos, imágenes y/o vídeos.
+- Carrusel: 2 a 10 elementos, imágenes y/o vídeos. Imágenes con las reglas de imagen; vídeos MP4/MOV ≤ 300 MB y 3 – 60 s.
+- `coverUrl` (solo reels) y las URLs de medios deben ser http(s) y solo ASCII.
+- `collaborators`: máx. 3 usernames válidos (`[A-Za-z0-9._]`, sin repetir); no en stories. `altText`: solo imágenes.
