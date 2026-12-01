@@ -94,6 +94,32 @@ export class MediaRepo {
     return !!row;
   }
 
+  /** Asigna dueño a los medios que aún no lo tienen (se quedan con la cuenta de la primera publicación que los use). */
+  assignOwnerIfFree(ids: string[], accountId: string): void {
+    if (ids.length === 0) return;
+    this.db
+      .prepare(`UPDATE media SET account_id = ? WHERE account_id IS NULL AND id IN (${ids.map(() => '?').join(', ')})`)
+      .run(accountId, ...ids);
+  }
+
+  /**
+   * Medios que desaparecen con una cuenta: los suyos (`account_id`) y los sin dueño que solo usan
+   * publicaciones de esa cuenta. Los sin dueño compartidos con publicaciones de otras cuentas se conservan.
+   */
+  forAccountDeletion(accountId: string): MediaRow[] {
+    return this.db
+      .prepare(
+        `SELECT m.* FROM media m
+          WHERE m.account_id = @id
+             OR (m.account_id IS NULL
+                 AND EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id
+                              WHERE pm.media_id = m.id AND p.account_id = @id)
+                 AND NOT EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id
+                                  WHERE pm.media_id = m.id AND p.account_id <> @id))`,
+      )
+      .all({ id: accountId }) as MediaRow[];
+  }
+
   delete(id: string): boolean {
     return this.db.prepare('DELETE FROM media WHERE id = ?').run(id).changes > 0;
   }

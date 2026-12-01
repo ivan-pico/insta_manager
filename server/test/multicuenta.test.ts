@@ -1,7 +1,10 @@
 // Verificación de uso con VARIAS cuentas de Instagram a la vez (ver docs/MULTICUENTA.md).
-// Los tests marcados con `it.fails` documentan fallos reales (BUG-MC-n): pasan mientras el fallo exista
-// y empezarán a fallar cuando se corrija, momento en que hay que quitar el `.fails`.
+// Los BUG-MC-1..4 de ese documento están corregidos (v0.3.0); estos tests fijan el comportamiento nuevo.
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MIGRATIONS_DIR, openDatabase, runMigrations } from '../src/db/index.js';
 import { authed, createTestApp, jpeg, login, upload, type Session, type TestApp } from './helpers/app.js';
 import { fakeGraph, type RecordedCall } from './helpers/fakeGraph.js';
 
@@ -44,6 +47,8 @@ async function addAccount(
   });
   expect(res.statusCode).toBe(201);
   const id = (res.json().account as Json).id as string;
+  // Cuenta verificada: las publicaciones se rechazan en cuentas `unverified` o `error`.
+  t.ctx.accounts.update(id, { status: 'ok' });
   const up = await upload(t, s, await jpeg(1080 + n, 1080), `foto-${n}.jpg`, { accountId: id });
   expect(up.statusCode).toBe(201);
   const media = up.json().media as Json;
@@ -300,20 +305,38 @@ describe('multicuenta: medios y propiedad', () => {
     expect(res.statusCode).toBe(422);
   });
 
-  // BUG-MC-2 (comportamiento actual, documentado): la propiedad solo se comprueba si el medio tiene
-  // `account_id`. La web (`uploadMedia` en web/src/api/endpoints.ts) no envía `accountId`, así que
-  // todos los medios subidos desde la interfaz quedan sin dueño y se pueden usar en cualquier cuenta.
-  it('BUG-MC-2: un medio subido sin accountId (como hace la web) es utilizable por cualquier cuenta', async () => {
+  // BUG-MC-2: la web sube los medios con accountId; los que llegan sin dueño (clientes de API) pasan a
+  // ser de la cuenta de la primera publicación que los use y ya no sirven a otras cuentas.
+  it('BUG-MC-2: un medio sin dueño se asigna a la cuenta de la primera publicación que lo usa', async () => {
     const { A, B } = await threeAccounts();
     const up = await upload(t, s, await jpeg(1080, 1080), 'libre.jpg');
-    const free = (up.json().media as Json);
+    const free = up.json().media as Json;
     expect(free.accountId).toBeNull();
     const pa = await schedule(A, 5 * MIN, 'a', free.id);
-    const pb = await schedule(B, 5 * MIN, 'b', free.id);
     expect(post(pa.id).media_ids).toEqual([free.id]);
-    expect(post(pb.id).media_ids).toEqual([free.id]);
-    // Y quedan ligados a un mismo archivo: borrar la publicación de una no borra el medio de la otra.
-    expect((await api('DELETE', `/api/media/${free.id}`)).statusCode).toBe(409);
+    expect(((await api('GET', `/api/media/${free.id}`)).json().media as Json).accountId).toBe(A.id);
+    const rejected = await api('POST', '/api/posts', {
+      accountId: B.id,
+      type: 'image',
+      caption: 'b',
+      mediaIds: [free.id],
+      action: 'draft',
+    });
+    expect(rejected.statusCode).toBe(422);
+    expect(JSON.stringify(rejected.json().error.details)).toContain('otra cuenta');
+  });
+
+  it('BUG-MC-2: un medio subido con accountId solo lo usa esa cuenta', async () => {
+    const { A, B } = await threeAccounts();
+    const up = await upload(t, s, await jpeg(1080, 1080), 'de-a.jpg', { accountId: A.id });
+    const res = await api('POST', '/api/posts', {
+      accountId: B.id,
+      type: 'image',
+      caption: '',
+      mediaIds: [(up.json().media as Json).id],
+      action: 'draft',
+    });
+    expect(res.statusCode).toBe(422);
   });
 
   it('subir un medio con un accountId inexistente → 422', async () => {
@@ -327,23 +350,28 @@ describe('multicuenta: altas, duplicados y límites', () => {
     await newApp();
   });
 
-  // BUG-MC-1: no hay UNIQUE sobre ig_user_id ni comprobación al crear/editar. Dos cuentas con el mismo
-  // igUserId publicarían dos veces en la misma cuenta real y compartirían la cuota de 24 h.
-  it.fails('BUG-MC-1: dar de alta dos veces el mismo igUserId debería rechazarse', async () => {
+  // BUG-MC-1: un igUserId solo puede darse de alta una vez (409 ACCOUNT_DUPLICATE + índice UNIQUE).
+  it('BUG-MC-1: dar de alta dos veces el mismo igUserId se rechaza', async () => {
     const body = { label: 'X', igUserId: '17840000000000099', appId: '1', accessToken: 't', apiMode: 'instagram_login' };
     expect((await api('POST', '/api/accounts', body)).statusCode).toBe(201);
     const dup = await api('POST', '/api/accounts', { ...body, label: 'Y' });
-    expect([409, 422]).toContain(dup.statusCode); // hoy: 201
+    expect(dup.statusCode).toBe(409);
+    expect(dup.json().error.code).toBe('ACCOUNT_DUPLICATE');
+    expect(dup.json().error.message).toContain('Ya existe una cuenta');
+    expect((await api('GET', '/api/accounts')).json().accounts).toHaveLength(1);
   });
 
-  it.fails('BUG-MC-1b: editar una cuenta para que repita el igUserId de otra debería rechazarse', async () => {
+  it('BUG-MC-1b: editar una cuenta para que repita el igUserId de otra se rechaza', async () => {
     const a = await addAccount(1, 'instagram_login');
     const b = await addAccount(2, 'instagram_login');
     const res = await api('PATCH', `/api/accounts/${b.id}`, { igUserId: a.igUserId });
-    expect([409, 422]).toContain(res.statusCode); // hoy: 200
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('ACCOUNT_DUPLICATE');
+    // Guardar su propio igUserId (sin cambios) sí se admite.
+    expect((await api('PATCH', `/api/accounts/${b.id}`, { igUserId: b.igUserId })).statusCode).toBe(200);
   });
 
-  it('BUG-MC-1 (variante): el mismo igUserId con otro apiMode también se acepta', async () => {
+  it('BUG-MC-1 (variante): el mismo igUserId con otro apiMode también se rechaza', async () => {
     const a = await addAccount(1, 'instagram_login');
     const dup = await api('POST', '/api/accounts', {
       label: 'misma cuenta, otro modo',
@@ -352,7 +380,7 @@ describe('multicuenta: altas, duplicados y límites', () => {
       accessToken: 'otro',
       apiMode: 'facebook_login',
     });
-    expect(dup.statusCode).toBe(201);
+    expect(dup.statusCode).toBe(409);
   });
 
   it('no hay límite de número de cuentas (30 cuentas, listado completo y ordenado)', async () => {
@@ -485,18 +513,97 @@ describe('multicuenta: borrar una cuenta', () => {
     expect((await api('DELETE', `/api/accounts/${B.id}`)).statusCode).toBe(204);
   });
 
-  // BUG-MC-4: media.account_id es ON DELETE SET NULL. Los archivos de la cuenta borrada quedan en disco,
-  // sin dueño (y, por tanto, utilizables por cualquier otra cuenta).
-  it('BUG-MC-4: los medios de una cuenta borrada quedan huérfanos y sin dueño (siguen en disco)', async () => {
+  // BUG-MC-4: al borrar una cuenta se borran sus medios (archivos y filas): nada queda huérfano y reutilizable.
+  it('BUG-MC-4: GET /usage avisa de publicaciones pendientes y medios; el borrado elimina los medios y sus archivos', async () => {
     const { A, B } = await threeAccounts();
+    await schedule(A, 5 * MIN, 'pendiente');
+    await schedule(B, 5 * MIN, 'de B');
+    const usage = (await api('GET', `/api/accounts/${A.id}/usage`)).json();
+    expect(usage).toMatchObject({ pendingPosts: 1, totalPosts: 1, publishedPosts: 0, mediaCount: 1 });
+    expect(usage.mediaSizeBytes).toBeGreaterThan(0);
+    expect((await api('GET', '/api/accounts/no-existe/usage')).statusCode).toBe(404);
+
+    const file = path.join(path.resolve(t.ctx.config.UPLOADS_DIR), new URL(A.mediaUrl).pathname.split('/').pop()!);
+    expect(existsSync(file)).toBe(true);
     expect((await api('DELETE', `/api/accounts/${A.id}`)).statusCode).toBe(204);
-    const m = (await api('GET', `/api/media/${A.mediaId}`)).json().media as Json;
-    expect(m.accountId).toBeNull();
-    expect(m.url).not.toBeNull();
-    const reuse = await schedule(B, 5 * MIN, 'reusa', A.mediaId);
-    expect(post(reuse.id).media_ids).toEqual([A.mediaId]);
-    // La limpieza manual lo ofrece solo cuando es antiguo, igual que cualquier huérfano.
-    const preview = await api('GET', '/api/storage/cleanup-preview?olderThanDays=1');
-    expect(preview.statusCode).toBe(200);
+    expect((await api('GET', `/api/media/${A.mediaId}`)).statusCode).toBe(404);
+    expect(existsSync(file)).toBe(false);
+    // Los medios de B no se tocan.
+    expect((await api('GET', `/api/media/${B.mediaId}`)).statusCode).toBe(200);
+  });
+
+  it('BUG-MC-4: un medio sin dueño que solo usaba esa cuenta también se borra; si lo usa otra cuenta se conserva', async () => {
+    const { A, B } = await threeAccounts();
+    const free = (await upload(t, s, await jpeg(1080, 1080), 'libre.jpg')).json().media as Json;
+    t.ctx.posts.create({
+      account_id: A.id, type: 'image', caption: '', share_to_feed: false, cover_url: null, location_id: null,
+      alt_text: null, collaborators: [], scheduled_at: null, status: 'draft', media_ids: [free.id],
+    });
+    const shared = (await upload(t, s, await jpeg(1080, 1080), 'compartido.jpg')).json().media as Json;
+    for (const acc of [A, B]) {
+      t.ctx.posts.create({
+        account_id: acc.id, type: 'image', caption: '', share_to_feed: false, cover_url: null, location_id: null,
+        alt_text: null, collaborators: [], scheduled_at: null, status: 'draft', media_ids: [shared.id],
+      });
+    }
+    expect((await api('DELETE', `/api/accounts/${A.id}`)).statusCode).toBe(204);
+    expect((await api('GET', `/api/media/${free.id}`)).statusCode).toBe(404);
+    expect((await api('GET', `/api/media/${shared.id}`)).statusCode).toBe(200);
+  });
+});
+
+describe('migración 004 (índice único de igUserId)', () => {
+  it('con cuentas duplicadas no falla: avisa y no crea el índice; sin duplicados lo crea', () => {
+    const db = openDatabase(':memory:');
+    const dir = mkdtempSync(path.join(tmpdir(), 'im-mig-'));
+    for (const f of readdirSync(MIGRATIONS_DIR)) {
+      if (f < '004') copyFileSync(path.join(MIGRATIONS_DIR, f), path.join(dir, f));
+    }
+    runMigrations(db, dir);
+    const ins = db.prepare(
+      `INSERT INTO accounts (id, label, ig_user_id, app_id, timezone, created_at, updated_at) VALUES (?, 'x', ?, '1', 'UTC', 'n', 'n')`,
+    );
+    ins.run('a', '111');
+    ins.run('b', '111');
+    const warnings: string[] = [];
+    const applied = runMigrations(db, MIGRATIONS_DIR, { warn: (_o, msg) => warnings.push(msg) });
+    expect(applied).not.toContain('004_cuentas_ig_user_id_unico');
+    expect(applied).toContain('005_pausa_y_borrado');
+    expect(warnings.join(' ')).toContain('111');
+    db.prepare('DELETE FROM accounts WHERE id = ?').run('b');
+    expect(runMigrations(db, MIGRATIONS_DIR)).toEqual(['004_cuentas_ig_user_id_unico']);
+    expect(() => ins.run('c', '111')).toThrow(/UNIQUE/);
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('cuentas no listas (ACCOUNT_NOT_READY)', () => {
+  beforeEach(async () => {
+    await newApp();
+  });
+
+  it('programar o publicar en una cuenta unverified o error → 422; el borrador sí se admite', async () => {
+    const A = await addAccount(1, 'instagram_login');
+    for (const status of ['unverified', 'error'] as const) {
+      t.ctx.accounts.update(A.id, { status });
+      const base = { accountId: A.id, type: 'image', caption: 'x', mediaIds: [A.mediaId] };
+      for (const action of ['schedule', 'publish_now']) {
+        const res = await api('POST', '/api/posts', {
+          ...base,
+          action,
+          scheduledAt: new Date(t.clock.now.getTime() + 5 * MIN).toISOString(),
+        });
+        expect(res.statusCode, `${status}/${action}`).toBe(422);
+        expect(res.json().error.code).toBe('ACCOUNT_NOT_READY');
+      }
+      expect((await api('POST', '/api/posts', { ...base, action: 'draft' })).statusCode).toBe(201);
+    }
+    t.ctx.accounts.update(A.id, { status: 'token_expiring' });
+    const ok = await api('POST', '/api/posts', {
+      accountId: A.id, type: 'image', caption: 'x', mediaIds: [A.mediaId], action: 'schedule',
+      scheduledAt: new Date(t.clock.now.getTime() + 5 * MIN).toISOString(),
+    });
+    expect(ok.statusCode).toBe(201);
   });
 });

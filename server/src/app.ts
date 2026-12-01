@@ -76,7 +76,7 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
   configureSharp({ concurrency: config.SHARP_CONCURRENCY, cache: config.SHARP_CACHE });
 
   const db = opts.db ?? openDatabase(config.DATABASE_PATH);
-  runMigrations(db);
+  runMigrations(db, undefined, app.log);
   await mkdir(path.resolve(config.UPLOADS_DIR), { recursive: true });
 
   const ctx = createContext(config, db, app.log, opts);

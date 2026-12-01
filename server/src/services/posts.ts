@@ -98,6 +98,12 @@ export class PostsService {
     const errors: ErrorDetail[] = [];
     const account = this.ctx.accounts.get(d.accountId);
     if (!account) errors.push({ field: 'accountId', message: 'La cuenta no existe' });
+    const notReady =
+      account && level !== 'draft' && (account.status === 'error' || account.status === 'unverified')
+        ? account.status === 'error'
+          ? `La cuenta está en error${account.last_error ? ` (${account.last_error})` : ''}: revisa el token y pulsa «Probar conexión»`
+          : 'La cuenta aún no está verificada: pulsa «Probar conexión» en Cuentas antes de programar o publicar'
+        : null;
 
     errors.push(...validateCaption(d.caption));
 
@@ -144,6 +150,7 @@ export class PostsService {
     }
 
     if (errors.length > 0) throw validationError(errors);
+    if (notReady) throw new AppError(422, 'ACCOUNT_NOT_READY', notReady, [{ field: 'accountId', message: notReady }]);
     return media;
   }
 
@@ -161,10 +168,15 @@ export class PostsService {
       scheduledAt: toIso(body.scheduledAt ?? null),
     };
     const level: Level = body.action === 'draft' ? 'draft' : body.action === 'schedule' ? 'schedule' : 'publish';
-    this.validate(draft, level, true);
+    const media = this.validate(draft, level, true);
 
     const status: PostStatus =
       body.action === 'draft' ? 'draft' : body.action === 'schedule' ? 'scheduled' : 'publishing';
+    // Los medios sin dueño pasan a ser de la cuenta de la primera publicación que los usa.
+    this.ctx.media.assignOwnerIfFree(
+      media.map((m) => m.id),
+      draft.accountId,
+    );
     return this.ctx.posts.create({
       account_id: draft.accountId,
       type: draft.type,
@@ -222,7 +234,11 @@ export class PostsService {
       // Solo se exige la antelación mínima si la fecha cambia o se programa de nuevo.
       const checkDate =
         body.action === 'schedule' || current.status !== 'scheduled' || draft.scheduledAt !== current.scheduled_at;
-      this.validate(draft, level, checkDate);
+      const media = this.validate(draft, level, checkDate);
+      this.ctx.media.assignOwnerIfFree(
+        media.map((m) => m.id),
+        draft.accountId,
+      );
 
       const leavingFailed = current.status === 'failed' && status !== 'failed';
       return this.ctx.posts.update(

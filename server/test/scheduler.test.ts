@@ -11,10 +11,11 @@ afterEach(async () => {
 
 const DAY = 86400_000;
 
+let seq = 0;
 function seedAccount(extra: Partial<AccountRow> = {}): AccountRow {
   const row = t.ctx.accounts.create({
     label: 'Prueba',
-    ig_user_id: '17840000000000000',
+    ig_user_id: `1784${String(++seq).padStart(12, '0')}`,
     api_mode: 'instagram_login',
     app_id: '1',
     app_secret_enc: null,

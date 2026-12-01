@@ -36,6 +36,13 @@ async function createAccount(s: Session, extra: Json = {}) {
   return res.json().account as Json;
 }
 
+/** Cuenta ya verificada (las publicaciones se rechazan en cuentas `unverified` o `error`). */
+async function createReadyAccount(s: Session, extra: Json = {}) {
+  const account = await createAccount(s, extra);
+  t.ctx.accounts.update(account.id as string, { status: 'ok' });
+  return { ...account, status: 'ok' } as Json;
+}
+
 async function uploadImage(s: Session, w = 1080, h = 1080) {
   const res = await upload(t, s, await jpeg(w, h));
   expect(res.statusCode).toBe(201);
@@ -437,7 +444,7 @@ describe('publicaciones', () => {
   beforeEach(async () => {
     t = await createTestApp();
     s = await login(t);
-    account = await createAccount(s);
+    account = await createReadyAccount(s);
   });
 
   it('crea un borrador', async () => {
@@ -673,7 +680,7 @@ describe('publicaciones', () => {
     });
     t = await createTestApp({ graph });
     s = await login(t);
-    account = await createAccount(s);
+    account = await createReadyAccount(s);
     const media = await uploadImage(s);
     const p = (
       await authed(t, s)('POST', '/api/posts', { accountId: account.id, type: 'image', caption: '', mediaIds: [media.id], action: 'publish_now' })
