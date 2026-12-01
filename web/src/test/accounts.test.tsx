@@ -84,7 +84,7 @@ describe('Cuentas', () => {
     );
     expect(within(form).getByTestId('help-link-apiMode')).toHaveAttribute(
       'href',
-      expect.stringContaining('#crear-app-meta'),
+      expect.stringContaining('#tipo-de-conexion'),
     );
 
     await user.type(within(form).getByLabelText('Nombre interno'), 'Nueva');

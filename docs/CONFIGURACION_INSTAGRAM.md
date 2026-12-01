@@ -1,28 +1,30 @@
 # Configurar la cuenta de Instagram para Insta Manager
 
-Esta guía explica, paso a paso, qué hay que hacer en **Instagram** y en **Meta for Developers** para que Insta Manager pueda publicar en la cuenta **@momentsviajes**. Al final sabrás qué dato copiar en cada campo de la pantalla **Cuentas** de la app.
+Esta guía explica, paso a paso, qué hay que hacer en **Instagram**, en **Meta Business Suite** y en **Meta for Developers** para que Insta Manager pueda publicar en la cuenta **@momentsviajes**. Al final sabrás qué dato copiar en cada campo de la pantalla **Cuentas** de la app.
 
 No hace falta saber programar. Solo hay que seguir los pasos en orden y copiar los datos en el sitio indicado.
 
-> **Comprobado con la documentación oficial de Meta el 28/11/2026.** Versión de la Graph API en la documentación: **v27.0**. Meta cambia a menudo los nombres de los menús del panel. Si algún botón no se llama exactamente como aquí, busca uno con un nombre parecido en la misma zona.
+> **Comprobado en el panel de Meta el 01/12/2026** creando una app nueva, y con la documentación oficial de Meta (Graph API **v27.0**). Meta cambia a menudo los nombres de los menús. Si algún botón no se llama exactamente como aquí, busca uno parecido en la misma zona. El panel puede salir en inglés, en español o mezclado con otros idiomas (por ejemplo, **Tauler** en vez de *Dashboard*, **Bàsic** en vez de *Basic*); depende del idioma de tu cuenta de Facebook.
 >
 > Fuentes principales:
-> - [Instagram API with Instagram Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/)
-> - [Create a Meta app with Instagram](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/create-a-meta-app-with-instagram)
-> - [Business Login for Instagram](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login)
-> - [Get started](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/get-started)
+> - [Migrate to the Instagram API with Unified Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/migration-guide) (explica Unified Login y lo compara con Instagram Login)
 > - [Content Publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/)
 > - [IG User Media (especificaciones)](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media)
-> - [Refresh Access Token](https://developers.facebook.com/documentation/instagram-platform/reference/refresh_access_token)
 > - [App Review](https://developers.facebook.com/documentation/instagram-platform/app-review)
 > - [Error codes](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes)
-> - [Migración a Unified Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/migration-guide)
+> - [Instagram API with Instagram Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/) (solo apps antiguas, ver el [anexo](#anexo-instagram-login))
 
 > **Seguridad.** El **App Secret** y el **token de acceso** son como contraseñas. Con ellos cualquiera podría publicar en tu cuenta. **No los compartas con nadie**: ni por correo, ni por WhatsApp, ni en capturas de pantalla, ni con "soporte técnico". Solo se escriben en la pantalla **Cuentas** de Insta Manager, que los guarda cifrados y no los vuelve a mostrar. Si crees que alguien los ha visto, sigue los pasos de [Si el token o el secreto se filtran](#si-se-filtran).
 
-> **Aviso importante: "Instagram Login" y el nuevo "Unified Login" (noviembre de 2026).** Insta Manager usa la **Instagram API with Instagram Login**: servidor `graph.instagram.com`, App ID y App Secret **de Instagram** y un token que dura 60 días. Meta ha publicado una configuración nueva, la **Instagram API with Unified Login**, y su guía de migración dice que *"las apps creadas nuevas no pueden configurar la Instagram API with Instagram Login"*. Las apps que ya la tienen siguen funcionando, sin fecha de fin anunciada.
+<a id="tipo-de-conexion"></a>
+> **Qué tipo de conexión usa esta guía: "Unified Login".** Desde noviembre de 2026, Meta **no deja configurar "Instagram Login" en apps nuevas**. El panel lo dice así: *"API setup with Instagram login is not available for newer apps"*. Las apps nuevas usan la **Instagram API with Unified Login**:
 >
-> Qué significa para ti: cuando crees la app en el [paso 3](#crear-app-meta), comprueba que aparece la pestaña **API setup with Instagram login** (configuración de la API con inicio de sesión de Instagram). Si solo ves **API setup with Unified login**, para y avisa al responsable técnico. En ese caso los datos son otros: App ID y App Secret de Meta, un token de tipo *System-user access token*, el servidor `graph.facebook.com` y permisos con otros nombres. La versión actual de Insta Manager todavía no admite ese modo.
+> - App ID y App Secret **de Meta** (los de *App settings → Basic*).
+> - Un token de tipo **System-user access token** (SUAT), que con la configuración por defecto **no caduca**.
+> - Servidor `graph.facebook.com` y permisos `instagram_*`.
+> - Hace falta un **portfolio comercial** (*Business portfolio*). No hace falta Página de Facebook.
+>
+> En Insta Manager corresponde al tipo de conexión **Facebook / Unified Login (graph.facebook.com)**. Si tienes una app antigua que ya usa *Instagram Login*, sigue funcionando: mira el [anexo](#anexo-instagram-login).
 
 ---
 
@@ -35,11 +37,12 @@ No hace falta saber programar. Solo hay que seguir los pasos en orden y copiar l
 5. [Token de acceso, App ID y App Secret](#token-de-acceso)
 6. [ID de usuario de Instagram (igUserId)](#id-de-usuario)
 7. [Qué copiar en cada campo de la app](#datos-en-la-app)
-8. [Renovación del token](#renovacion-del-token)
+8. [Caducidad del token](#renovacion-del-token)
 9. [URL pública y HTTPS](#url-publica)
 10. [Límites y formatos](#limites)
 11. [Problemas frecuentes](#problemas-frecuentes)
 12. [Checklist final](#checklist-final)
+13. [Anexo: apps antiguas con Instagram Login](#anexo-instagram-login)
 
 ---
 
@@ -52,21 +55,27 @@ Antes de empezar necesitas:
 |---|---|---|
 | Cuenta de Instagram **profesional** (tipo **Empresa** o **Creador**) | Sí | Las cuentas personales no pueden usar la API. Ver el [paso 2](#cuenta-profesional). |
 | Cuenta de Instagram **pública** | Sí | Meta pide que la cuenta que añades como tester sea pública. |
-| Cuenta de **Facebook** para entrar en Meta for Developers | Sí | Solo sirve para entrar en el panel de desarrolladores. No tiene por qué estar vinculada a Instagram. |
-| Registro como **desarrollador de Meta** | Sí | Es gratis. Se hace en [developers.facebook.com](https://developers.facebook.com/) con **Get Started** / **Empezar**. Pide verificar la cuenta con un teléfono o una tarjeta. |
-| **Página de Facebook** | **No** | Con *Instagram Login* no hace falta. Ver la explicación de abajo. |
+| **Portfolio comercial** (*Business portfolio*) en Meta Business Suite | Sí | Toda cuenta profesional de Instagram ya tiene uno. La app se conecta a él en el [paso 3.2](#crear-app-meta). |
+| Cuenta **personal de Facebook** para entrar en Meta for Developers | Sí | Tiene que ser una cuenta personal de Facebook, **no** una cuenta de trabajo de Meta Business Suite. Ver el aviso de abajo. No hace falta vincularla a Instagram. |
+| Registro como **desarrollador de Meta** | Sí | Es gratis. Se hace en [developers.facebook.com/async/registration](https://developers.facebook.com/async/registration/). Pide verificar la cuenta con un teléfono. |
+| **Página de Facebook** | **No** | Con Unified Login no hace falta. |
 | Servidor de Insta Manager accesible por **HTTPS** desde Internet | Sí, para publicar | Instagram descarga las fotos y los vídeos desde tu servidor. Ver el [paso 9](#url-publica). |
-| Una URL de **política de privacidad** | Recomendado | El panel de Meta la pide en los ajustes básicos y la exige para pasar la app a modo Live o para pedir revisión. Para uso propio en modo desarrollo suele bastar con una página sencilla en tu web. |
+| Una URL de **política de privacidad** | Recomendado | El panel la pide en los ajustes básicos y la exige para pasar la app a modo Live o pedir revisión. Para uso propio basta con una página sencilla en tu web. |
 
-### Instagram Login o Facebook Login: ¿cuál usa la app?
+> **Cuenta personal de Facebook, no cuenta de trabajo.** Si en el navegador tienes abierta Meta Business Suite con una **cuenta de trabajo de Meta** (*WorkPlatform*), el portal de desarrolladores no te reconoce:
+> - [developers.facebook.com/apps](https://developers.facebook.com/apps) muestra *"Sorry, the link you followed may be broken…"* (página no encontrada).
+> - El botón **Login** te devuelve a Business Suite sin iniciar sesión en el portal.
+> - Al registrarte como desarrollador, Meta avisa de que tienes que salir de Business Suite y usar tu **cuenta personal de Facebook**.
+>
+> Solución: entra en [facebook.com](https://www.facebook.com/) con tu cuenta personal y vuelve a abrir el portal.
+
+### Qué tipos de conexión existen
 
 Meta ofrece varias formas de conectar una cuenta de Instagram a una app:
 
-- **Instagram API with Instagram Login** (la que usa Insta Manager). Inicias sesión con tu usuario de Instagram. **No necesitas una Página de Facebook.** Las llamadas van a `graph.instagram.com` y los permisos empiezan por `instagram_business_…`.
-- **Instagram API with Facebook Login.** Inicias sesión con Facebook, y la cuenta de Instagram **tiene que estar vinculada a una Página de Facebook** que administres. Las llamadas van a `graph.facebook.com` y los permisos se llaman `instagram_basic`, `instagram_content_publish`, `pages_read_engagement`, etc.
-- **Instagram API with Unified Login** (nueva). Inicias sesión con Instagram o con Facebook, no hace falta Página, pero sí un *portfolio comercial* (Business Portfolio). Insta Manager todavía no la admite. Lee el aviso del principio.
-
-Para Insta Manager, sigue siempre la opción **Instagram Login**. Una misma app de Meta no puede usar Instagram Login y Facebook Login a la vez.
+- **Instagram API with Unified Login** (la de esta guía). Se inicia sesión con Instagram o con Facebook, hace falta un portfolio comercial y no una Página. Llamadas a `graph.facebook.com`, permisos `instagram_*`. En Insta Manager: **Facebook / Unified Login**.
+- **Instagram API with Facebook Login.** La cuenta de Instagram **tiene que estar vinculada a una Página de Facebook**. También usa `graph.facebook.com`. No la necesitas.
+- **Instagram API with Instagram Login** (antigua). Ya no se puede configurar en apps nuevas. Llamadas a `graph.instagram.com`, permisos `instagram_business_*`. En Insta Manager: **Instagram Login**. Ver el [anexo](#anexo-instagram-login).
 
 ---
 
@@ -87,7 +96,7 @@ Desde la app de Instagram en el móvil:
    - **Creador**: pensada para creadores de contenido.
 
    Las dos sirven para publicar con la API.
-7. Los pasos opcionales (datos de contacto, vincular una Página de Facebook) **se pueden saltar**. Para Insta Manager no hace falta vincular ninguna Página.
+7. Los pasos opcionales (datos de contacto, vincular una Página de Facebook) **se pueden saltar**.
 8. Comprueba que la cuenta es **pública**: **Configuración y actividad → Privacidad de la cuenta → Cuenta privada** debe estar **desactivado**.
 
 > El cambio es gratuito y se puede deshacer, pero si vuelves a cuenta personal la app deja de poder publicar.
@@ -101,44 +110,65 @@ La "app" de Meta es solo un registro en el panel de Meta que da permiso a Insta 
 
 ### 3.1 Crear la app
 
-1. Entra en [developers.facebook.com/apps](https://developers.facebook.com/apps) con tu cuenta de Facebook.
-2. Pulsa **Create App** / **Crear app** (arriba a la derecha).
-3. **Conectar un negocio** (*Connect a business*): es opcional en este momento. Puedes saltarlo y hacerlo más tarde en **App settings → Basic**. Solo es obligatorio si algún día quieres pasar la app a modo Live.
-4. **Caso de uso** (*Use case*): elige **Other** (*Otro*) y pulsa **Next**. Si aparece directamente un caso de uso de Instagram, como *Manage messaging & content on Instagram*, también vale.
-5. **Tipo de app** (*App type*): elige **Business** (*Negocio*). El producto Instagram solo funciona con apps de tipo Business.
-6. **Detalles**: pon un nombre (por ejemplo, `Insta Manager Moments`; no puede contener la palabra "Instagram") y un email de contacto. Pulsa **Create app**. Puede que te pida tu contraseña de Facebook.
+1. Inicia sesión en [facebook.com](https://www.facebook.com/) con tu **cuenta personal** (ver el aviso del [paso 1](#requisitos)).
+2. Abre [developers.facebook.com/apps](https://developers.facebook.com/apps) (**My Apps**). Si es la primera vez, verás *"No apps yet"*.
+   > Si sale *"Sorry, the link you followed may be broken…"*, no has iniciado sesión con una cuenta personal de Facebook, o todavía no estás registrado como desarrollador.
+3. Pulsa **Create App**. Puede salir un aviso, *"There's a new way to create apps with Meta"*; pulsa **Create app** para continuar.
+4. El asistente tiene cinco pasos: **App details → Use cases → Business → Requirements → Overview**.
+   1. **App details**:
+      - **App name**: por ejemplo, `Moments Viajes Publisher`. **No** puede contener marcas de Meta ni partes de ellas: ni "Instagram", ni **"insta"**, "gram", "FB", "face" o "book". Se puede cambiar después.
+      - **App contact email**: sale rellenado con el email de tu cuenta de Facebook. Pon uno que mires a menudo.
+      - Pulsa **Next** (puede salir como **Següent** o **Siguiente**).
+   2. **Use cases**: en el filtro **Content management**, marca **Manage messaging & content on Instagram**. Pulsa **Next**.
+   3. **Business**: puedes elegir ya tu portfolio (por ejemplo, *Moments Viajes*) o marcar **I don't want to connect a business portfolio yet** y hacerlo en el [paso 3.2](#conectar-portfolio). Pulsa **Next**.
+   4. **Requirements**: debe decir *"No requirements identified"*. Pulsa **Next**.
+   5. **Overview**: revisa los datos y pulsa **Create app**. Al hacerlo aceptas las *Meta Platform Terms* y las *Developer Policies*. Puede que te pida la contraseña de Facebook.
+5. Se abre el **Dashboard** de la app, con el estado **Unpublished** (modo desarrollo). Déjalo así.
 
-### 3.2 Añadir el producto Instagram
+<a id="conectar-portfolio"></a>
+### 3.2 Conectar la app al portfolio comercial
 
-1. En el panel de la app, busca el producto **Instagram** y pulsa **Set up** (*Configurar*).
-2. Se abre la sección **API setup with Instagram login**. Esa es la que necesitamos.
-   - **No** elijas *API setup with Facebook login*.
-   - Si solo aparece **API setup with Unified login**, lee el aviso del principio de esta guía.
+La configuración de Instagram solo aparece si la app pertenece a un portfolio comercial.
 
-Dentro de **Instagram → API setup with Instagram login** verás varios bloques numerados:
+1. En el Dashboard, pulsa **Customize the Manage messaging & content on Instagram use case**. También puedes ir a **Use cases → Customize** en el menú de la izquierda.
+2. En la columna de la izquierda verás **Permissions and features**, **API setup with Unified login** y **API setup with Facebook login**. Abre **API setup with Unified login**.
+3. Si la app no tiene portfolio, sale *"Business portfolio selection is mandatory to use the Instagram API setup with Unified login"*. Pulsa **+ Business portfolio**.
+4. Elige el portfolio al que pertenece @momentsviajes y pulsa **Connect**. Puede salir como *Unverified*: no importa para uso propio.
+5. Sale *"Your app is now being managed by …"*. Pulsa **Done**.
 
-1. **Generate access tokens**: añadir la cuenta y generar el token. Se ve en el [paso 5](#token-de-acceso).
-2. **Configure webhooks**: no hace falta para publicar. Déjalo para fases futuras (comentarios y mensajes).
-3. **Set up Instagram business login**: la URL de redirección. Se ve a continuación.
-4. **Complete app review**: no hace falta para uso propio. Ver el [paso 4](#permisos).
+> En la pestaña **API setup with Unified login** verás ahora el aviso *"API setup with Instagram login is not available for newer apps"*. Es normal.
 
-### 3.3 Configurar la URL de redirección (Business login settings)
+### 3.3 Crear la configuración de inicio de sesión (paso "1. Configure your app")
 
-Meta pide al menos una URL de redirección (*Redirect URL* / *OAuth Redirect URIs*). Es la dirección a la que Instagram vuelve después de que inicies sesión.
+En **API setup with Unified login** hay cuatro bloques numerados. El primero es **1. Configure your app**.
 
-1. En el bloque **3. Set up Instagram business login**, pulsa **Set up**.
-2. En **Redirect URL** escribe una dirección **HTTPS** de tu servidor. Por ejemplo: `https://insta.ejemplo.com/` (usa tu dominio real, el mismo que `PUBLIC_BASE_URL`).
-   - Si generas el token desde el panel (el método recomendado del [paso 5](#token-de-acceso)), esta URL apenas se usa. Basta con que sea una dirección HTTPS tuya.
-   - Si en el futuro la app incluye un botón "Conectar con Instagram", el responsable técnico te dirá la URL exacta, por ejemplo `https://insta.ejemplo.com/api/instagram/callback`. Tiene que coincidir **carácter por carácter**, incluida la barra final.
-3. Pulsa **Save**.
-4. Pulsa **Business login settings** y revisa:
-   - **OAuth redirect URIs**: la URL anterior.
-   - **Deauthorize callback URL** y **Data deletion request URL**: puedes poner una página de tu web, por ejemplo `https://insta.ejemplo.com/privacidad`.
-5. Pulsa **Save**.
+1. Sale *"No compatible configurations found"* con una propuesta de configuración:
 
-### 3.4 Ajustes básicos (App settings → Basic)
+   | | |
+   |---|---|
+   | Login variation | General |
+   | Access token | **System-user access token (SUAT)** |
+   | Expiration | **Never** (el token no caduca) |
+   | Business assets | Instagram account (obligatoria), Ad account (opcional) |
+   | Permissions | `instagram_basic`, `instagram_content_publish`, `instagram_manage_comments`, `instagram_manage_messages`, `ads_management`, `ads_read` |
 
-En el menú de la izquierda, **App settings → Basic** (*Configuración de la app → Básica*):
+2. Pulsa **Create new configuration**. En la ventana *"Confirm login configuration details"* pulsa **Create from template**.
+3. Aparece la configuración **Instagram API (Unified Login)**, con la etiqueta *Instagram Login Compatible* y el estado **Selected**.
+
+Si quieres quitar permisos que no vas a usar (por ejemplo, los de anuncios), abre **Preview → Edit permissions**. `instagram_basic` e `instagram_manage_messages` siempre van incluidos.
+
+### 3.4 URL de redirección (Redirect URL)
+
+Debajo de la configuración está **Redirect URL → Register a new redirect URL**. Es la dirección a la que vuelve el navegador después de iniciar sesión con el enlace de login (**Login URL**).
+
+- **Para Insta Manager ahora mismo no hace falta.** El token se genera desde el panel ([paso 5](#token-de-acceso)) y se pega a mano. Insta Manager no tiene un botón "Conectar con Instagram".
+- **No admite comodines** (`*`): *"Only URLs registered here will work"*. Tiene que ser una dirección HTTPS exacta, aunque puedes registrar varias.
+- Si cambias de dominio (por ejemplo, de un subdominio a un dominio propio), registra la URL nueva y borra la antigua. La configuración y el token no cambian.
+- Si en el futuro Insta Manager incluye un botón "Conectar con Instagram", el responsable técnico te dirá la URL exacta, por ejemplo `https://insta.ejemplo.com/api/instagram/callback`. Tiene que coincidir **carácter por carácter**, incluida la barra final.
+
+### 3.5 Ajustes básicos (App settings → Basic)
+
+En el menú de la izquierda, **App settings → Basic** (puede salir como **Bàsic** o **Básica**):
 
 - **Privacy Policy URL**: la URL de tu política de privacidad (por ejemplo, una página en tu web).
 - **Terms of Service URL**: opcional.
@@ -146,7 +176,7 @@ En el menú de la izquierda, **App settings → Basic** (*Configuración de la a
 - **Data deletion**: una URL o instrucciones para borrar datos (puede ser la misma página de privacidad).
 - Pulsa **Save changes**.
 
-> **Deja la app en modo "Development"** (*Desarrollo*), el interruptor de arriba del panel. Para publicar solo en tu propia cuenta no hace falta pasarla a **Live**.
+> **Deja la app en modo desarrollo** (**Publish → Unpublished**). Para publicar solo en tu propia cuenta no hace falta publicarla.
 
 ---
 
@@ -155,113 +185,76 @@ En el menú de la izquierda, **App settings → Basic** (*Configuración de la a
 
 ### 4.1 Permisos que usa Insta Manager
 
-Nombres actuales de los permisos de *Instagram Login* (los antiguos `business_basic`, `business_content_publish`, etc. dejaron de funcionar el 27/01/2025):
+Con Unified Login los permisos se llaman `instagram_*`, no `instagram_business_*` (esos son los de Instagram Login). Los define la configuración del [paso 3.3](#crear-app-meta).
 
 | Permiso | Para qué sirve | ¿Necesario ahora? |
 |---|---|---|
-| `instagram_business_basic` | Leer el perfil (usuario, foto, seguidores) y la lista de publicaciones. También es necesario para **renovar el token**. | **Sí** |
-| `instagram_business_content_publish` | Publicar fotos, carruseles, reels y stories. | **Sí** |
-| `instagram_business_manage_comments` | Leer, responder y moderar comentarios. | Opcional (fase futura) |
-| `instagram_business_manage_messages` | Leer y enviar mensajes directos. | Opcional (fase futura) |
-| `instagram_business_manage_insights` | Estadísticas de la cuenta y de las publicaciones. | Opcional (fase futura) |
-
-Cuando generas el token desde el panel ([paso 5](#token-de-acceso)), Instagram te muestra la lista de permisos que pide la app. **Acéptalos todos**, o como mínimo los dos primeros. Si más adelante se activan comentarios, mensajes o estadísticas, habrá que **generar un token nuevo** que incluya esos permisos.
+| `instagram_basic` | Leer el perfil (usuario, foto, seguidores) y la lista de publicaciones. | **Sí** (siempre incluido) |
+| `instagram_content_publish` | Publicar fotos, carruseles, reels y stories. | **Sí** |
+| `instagram_manage_comments` | Leer, responder y moderar comentarios. | Opcional (fase futura) |
+| `instagram_manage_messages` | Leer y enviar mensajes directos. | Siempre incluido; Insta Manager aún no lo usa |
+| `ads_management`, `ads_read` | Gestionar y leer anuncios. | Opcional; Insta Manager no los usa |
 
 ### 4.2 ¿Hace falta la revisión de la app (App Review)?
 
-**No, para uso propio.** Según la guía oficial de App Review:
+**No, para uso propio.** Al guardar la configuración, la app recibe **Standard Access** a sus permisos. Eso basta para las cuentas que tienen un rol en la app, como @momentsviajes cuando la añades como tester.
 
 | Escenario | Nivel de acceso | Revisión |
 |---|---|---|
 | La app es solo para cuentas que **tú posees o gestionas** | **Standard Access** | **No necesaria** |
-| La app da servicio a cuentas de **otras empresas** (proveedor tecnológico) | Advanced Access | Obligatoria, junto con la verificación del negocio (*Business Verification*) |
+| La app da servicio a cuentas de **otras empresas** | Advanced Access y app en modo Live | Obligatoria, con verificación del negocio |
 
-Insta Manager gestiona solo @momentsviajes, así que basta con:
+El bloque **4. Complete App Review** del panel y el botón **Become a Tech Provider** del Dashboard **no hacen falta** para uso propio.
 
-1. Dejar la app en **modo Development**.
-2. Añadir la cuenta de Instagram como **Instagram Tester** (*probador de Instagram*) de la app.
-3. Que la cuenta **acepte la invitación**.
+### 4.3 Webhooks
 
-Con eso la app tiene *Standard Access* a los permisos de la tabla para esa cuenta.
-
-### 4.3 Añadir la cuenta como tester y aceptar la invitación
-
-Normalmente se hace a la vez que generas el token ([paso 5](#token-de-acceso)). Si te pide aceptar una invitación:
-
-1. En el panel: **Instagram → API setup with Instagram login → 1. Generate access tokens → Add account**. También puedes ir a **App roles → Roles → Instagram Testers → Add Instagram Testers** y escribir `momentsviajes`.
-2. Acepta la invitación **desde Instagram en el navegador** (en la web es donde aparece de forma fiable):
-   - Entra en [instagram.com](https://www.instagram.com/) con la cuenta @momentsviajes.
-   - Ve a **Configuración** → **Permisos del sitio web** (*Website permissions*) → **Apps y sitios web** (*Apps and websites*) → **Invitaciones de tester** (*Tester invites*).
-   - Pulsa **Aceptar**.
-3. Vuelve al panel de Meta y recarga la página. La cuenta debe aparecer en la tabla.
+El bloque **3. Configure webhooks** no hace falta para publicar. Sirve para recibir avisos de comentarios y mensajes (fases futuras).
 
 ---
 
 <a id="token-de-acceso"></a>
 ## 5. Token de acceso, App ID y App Secret
 
-### 5.1 Dónde están el App ID y el App Secret de Instagram
+### 5.1 Dónde están el App ID y el App Secret
 
-> **Cuidado:** en el panel hay **dos** parejas de ID y secreto.
-> - **App settings → Basic** muestra el **App ID de Meta** y su **App Secret**. **No son estos.**
-> - Insta Manager necesita el **Instagram app ID** y el **Instagram app secret**, que están en el producto Instagram.
+> **Cuidado:** con Unified Login se usan el **App ID** y el **App Secret de Meta**, no los "de Instagram". Si tienes una app antigua con Instagram Login, esos son otros (ver el [anexo](#anexo-instagram-login)).
 
-1. Ve a **Instagram → API setup with Instagram login**.
-2. En el bloque **3. Set up Instagram business login**, abre **Business login settings**. En algunas versiones del panel aparecen directamente arriba de la página.
-3. Copia:
-   - **Instagram app ID**: un número largo, por ejemplo `1234567890123456` (ficticio).
-   - **Instagram app secret**: pulsa **Show** (*Mostrar*), escribe tu contraseña de Facebook si la pide y copia la cadena, por ejemplo `0a1b2c3d4e5f60718293a4b5c6d7e8f9` (ficticio).
+1. En el menú de la izquierda, **App settings → Basic**.
+2. Copia:
+   - **App ID**: un número largo, por ejemplo `1234567890123456` (ficticio). También sale en la URL del panel: `developers.facebook.com/apps/<App ID>/…`.
+   - **App Secret**: pulsa **Show**, escribe tu contraseña de Facebook si la pide y copia la cadena, por ejemplo `0a1b2c3d4e5f60718293a4b5c6d7e8f9` (ficticio).
 
-### 5.2 Generar el token de larga duración desde el panel (método recomendado)
+### 5.2 Añadir la cuenta como tester y generar el token
 
-Es el camino más sencillo y el token que se obtiene **ya es de larga duración (60 días)**.
+En **Use cases → Customize → API setup with Unified login**, bloque **2. Generate access tokens**:
 
-1. Ve a **Instagram → API setup with Instagram login → 1. Generate access tokens**.
-2. Pulsa **Add account** e inicia sesión con **@momentsviajes**. Si te lo pide, acepta la invitación de tester ([4.3](#permisos)).
-3. Instagram muestra los permisos que pide la app. **Acéptalos** ([4.1](#permisos)).
-4. En la fila de la cuenta pulsa **Generate token**.
-5. Copia el token **en ese momento**. Es una cadena muy larga que suele empezar por `IG…`, por ejemplo `IGAAxxxxEJEMPLOxxxxFICTICIOxxxx…`. Puede que el panel no lo vuelva a mostrar.
-6. En la misma fila verás también el **ID de la cuenta**. Ver el [paso 6](#id-de-usuario).
+1. Pulsa **Add account** e inicia sesión con **@momentsviajes**. La cuenta queda invitada como **Instagram Tester** de la app. También se puede hacer en **App roles → Roles**.
+2. Acepta la invitación **desde Instagram en el navegador** (en la web es donde aparece de forma fiable):
+   - Entra en [instagram.com](https://www.instagram.com/) con la cuenta @momentsviajes.
+   - Ve a **Configuración → Permisos del sitio web** (*Website permissions*) **→ Apps y sitios web** (*Apps and websites*) **→ Invitaciones de tester** (*Tester invites*).
+   - Pulsa **Aceptar**.
+3. Vuelve al panel y recarga la página. La cuenta debe aparecer en la tabla.
+4. Pulsa **Generate token** en la fila de la cuenta y completa el inicio de sesión: elige el portfolio y la cuenta de Instagram que compartes con la app, y acepta los permisos.
+5. Copia el token **en ese momento**: **solo se muestra una vez**. Pégalo directamente en Insta Manager ([paso 7](#datos-en-la-app)). No lo guardes en notas, documentos ni chats.
 
-> Pega el token directamente en Insta Manager ([paso 7](#datos-en-la-app)). No lo guardes en notas, documentos ni chats.
-
-### 5.3 Alternativa: obtener el token por OAuth (avanzado)
-
-Solo hace falta si no puedes usar el botón **Generate token** o si en el futuro Insta Manager incluye un botón "Conectar con Instagram". El flujo oficial es este:
-
-1. **Autorizar.** Abrir en el navegador:
-   ```
-   https://www.instagram.com/oauth/authorize
-     ?client_id=<INSTAGRAM_APP_ID>
-     &redirect_uri=<REDIRECT_URL exactamente igual que en el panel>
-     &response_type=code
-     &scope=instagram_business_basic,instagram_business_content_publish
-   ```
-   Al aceptar, Instagram redirige a tu URL con `?code=…`. El código caduca en **1 hora**, solo vale una vez y hay que quitarle el `#_` del final.
-2. **Token corto (1 hora)**: `POST https://api.instagram.com/oauth/access_token` con `client_id`, `client_secret`, `grant_type=authorization_code`, `redirect_uri` y `code`. La respuesta incluye `access_token`, `user_id` y `permissions`.
-3. **Token largo (60 días)**: `GET https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=<INSTAGRAM_APP_SECRET>&access_token=<TOKEN_CORTO>`. La respuesta incluye `access_token`, `token_type` y `expires_in` (unos 5 184 000 segundos).
-
-Los pasos 2 y 3 llevan el App Secret, así que deben hacerse **desde el servidor**, nunca desde el navegador ni compartiendo la URL.
+> El token sirve para todas las cuentas de Instagram que compartiste al iniciar sesión, no solo para la de esa fila.
 
 ---
 
 <a id="id-de-usuario"></a>
 ## 6. ID de usuario de Instagram (igUserId)
 
-El `igUserId` es el número que identifica la **cuenta profesional** de Instagram en la API. Tiene un aspecto como `17841400000000000` (ficticio); suele empezar por `1784…`.
+El `igUserId` es el número que identifica la **cuenta profesional** de Instagram en la API. Tiene un aspecto como `17841400000000000` (ficticio) y suele empezar por `1784…`.
 
-Formas de obtenerlo, de más fácil a menos:
+Formas de obtenerlo:
 
-1. **En el panel**: en **Instagram → API setup with Instagram login → Generate access tokens**, junto al nombre de la cuenta aparece su ID. Cópialo.
-2. **Con el token**: abre esta dirección en el navegador, sustituyendo el token, y **no compartas esa URL** porque lleva el token dentro:
+1. **En el panel**, si aparece junto al nombre de la cuenta en **2. Generate access tokens**.
+2. **Con el token**: abre esta dirección en el navegador, sustituyendo el token, y **no compartas esa URL**, porque lleva el token dentro:
    ```
-   https://graph.instagram.com/v27.0/me?fields=user_id,username&access_token=<TU_TOKEN>
+   https://graph.facebook.com/v27.0/me/assigned_instagram_accounts?access_token=<TU_TOKEN>
    ```
-   La respuesta es parecida a:
-   ```json
-   { "user_id": "17841400000000000", "username": "momentsviajes", "id": "1234567890123456" }
-   ```
-   **Usa `user_id`, no `id`.** El campo `id` es un identificador distinto, propio de tu app, y no sirve para publicar.
+   La respuesta incluye una lista con el `id` de cada cuenta de Instagram que compartiste. Ese `id` es el igUserId.
+   > Con Unified Login, `/me` **no** devuelve la cuenta de Instagram; usa `/me/assigned_instagram_accounts`.
 3. **Desde Insta Manager**: después de guardar la cuenta, el botón **Verificar** comprueba con Instagram que el ID y el token corresponden a la misma cuenta.
 
 ---
@@ -273,16 +266,17 @@ En Insta Manager, ve a **Cuentas → Añadir cuenta** y rellena:
 
 | Campo en la app | Qué poner | De dónde sale | Ejemplo (ficticio) |
 |---|---|---|---|
-| **Nombre** (`label`) | Un nombre para reconocer la cuenta. Solo lo ves tú. | Lo eliges tú. | `Moments Viajes` |
-| **ID de usuario de Instagram** (`igUserId`) | El ID de la cuenta profesional. | [Paso 6](#id-de-usuario): panel o campo `user_id` de `/me`. | `17841400000000000` |
-| **App ID** (`appId`) | El **Instagram app ID** (no el App ID de Meta). | **Instagram → API setup with Instagram login → Business login settings** ([5.1](#token-de-acceso)). | `1234567890123456` |
-| **App Secret** (`appSecret`) | El **Instagram app secret**. | El mismo sitio, botón **Show**. | `0a1b2c3d4e5f60718293a4b5c6d7e8f9` |
-| **Token de acceso** (`accessToken`) | El token de larga duración (60 días). | **Generate token** ([5.2](#token-de-acceso)). | `IGAAxxxxEJEMPLOxxxx…` |
-| **Zona horaria** (`timezone`) | La zona en la que programas las publicaciones. | Lo eliges tú. | `Europe/Madrid` |
+| **Nombre interno** (`label`) | Un nombre para reconocer la cuenta. Solo lo ves tú. | Lo eliges tú. | `Moments Viajes` |
+| **Tipo de conexión** (`apiMode`) | **Facebook / Unified Login (graph.facebook.com)** | Apps nuevas ([aviso del principio](#tipo-de-conexion)). | — |
+| **ID de usuario de Instagram** (`igUserId`) | El ID de la cuenta profesional. | [Paso 6](#id-de-usuario). | `17841400000000000` |
+| **App ID** (`appId`) | El **App ID de Meta**. | **App settings → Basic** ([5.1](#token-de-acceso)). | `1234567890123456` |
+| **App Secret** (`appSecret`) | El **App Secret de Meta**. | El mismo sitio, botón **Show**. | `0a1b2c3d4e5f60718293a4b5c6d7e8f9` |
+| **Token de acceso** (`accessToken`) | El System-user access token. | **Generate token** ([5.2](#token-de-acceso)). | `EAAxxxxEJEMPLOxxxx…` |
+| **Zona horaria** (`timezone`) | La zona en la que programas las publicaciones. | La eliges tú. | `Europe/Madrid` |
 
 Después:
 
-1. Pulsa **Guardar**.
+1. Pulsa **Añadir cuenta**.
 2. Pulsa **Verificar**. Deben aparecer el usuario `momentsviajes`, la foto de perfil y los seguidores, y el estado debe quedar en **OK**.
 3. Si sale un error, consulta [Problemas frecuentes](#problemas-frecuentes).
 
@@ -291,35 +285,30 @@ Después:
 ---
 
 <a id="renovacion-del-token"></a>
-## 8. Renovación del token
+## 8. Caducidad del token
 
-- El token de larga duración **caduca a los 60 días**.
-- Se puede **renovar** siempre que tenga **al menos 24 horas** de antigüedad, **no haya caducado todavía** y se haya concedido el permiso `instagram_business_basic`. Cada renovación da **otros 60 días** desde ese momento.
-- **Insta Manager lo renueva sola** antes de que caduque (llama a `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token`). En **Cuentas** puedes ver la fecha de caducidad. El estado **"Token por caducar"** (`token_expiring`) avisa de que queda poco. También puedes pulsar **Renovar token** a mano.
-- Para que la renovación automática funcione, **el servidor tiene que estar encendido** de vez en cuando. Si está apagado más de 60 días seguidos, el token caduca.
+- Con la configuración por defecto, el System-user access token **no caduca** (*Expiration: Never*). En **Cuentas** verás "token sin caducidad".
+- Insta Manager **no renueva** este tipo de token. El botón **Renovar token** es solo para cuentas con Instagram Login.
+- Si eliges una configuración con caducidad, Insta Manager avisa con el estado **"Token por caducar"** (`token_expiring`) cuando quedan menos de 10 días. Entonces genera uno nuevo como abajo.
 
-### Si el token ya ha caducado
+El token deja de funcionar si:
 
-Un token caducado **no se puede renovar**. Hay que generar uno nuevo:
-
-1. Ve a **Instagram → API setup with Instagram login → Generate access tokens**.
-2. Pulsa **Generate token** junto a @momentsviajes e inicia sesión si lo pide.
-3. En Insta Manager: **Cuentas → Editar**, pega el token nuevo en **Token de acceso**, guarda y pulsa **Verificar**.
-
-El token también deja de funcionar, aunque no hayan pasado 60 días, si:
-
-- cambias la **contraseña** de Instagram,
-- quitas el acceso de la app desde Instagram (**Configuración → Permisos del sitio web → Apps y sitios web**),
+- quitas la app del portfolio comercial,
+- mueves la cuenta de Instagram a otro portfolio,
 - la cuenta vuelve a ser **personal**,
 - o regeneras el **App Secret**.
 
-En todos esos casos, genera un token nuevo como arriba.
+### Generar un token nuevo
+
+1. Ve a **Use cases → Customize → API setup with Unified login → 2. Generate access tokens**.
+2. Pulsa **Generate token** junto a @momentsviajes y completa el inicio de sesión. Si moviste la cuenta, elige el portfolio nuevo.
+3. En Insta Manager: **Cuentas → Editar**, pega el token nuevo en **Token de acceso**, guarda y pulsa **Verificar**.
 
 <a id="si-se-filtran"></a>
 ### Si el token o el secreto se filtran
 
-1. En el panel de Meta, **regenera el Instagram app secret** (botón **Reset** junto al secreto).
-2. En Instagram, quita el acceso a la app (**Configuración → Permisos del sitio web → Apps y sitios web → Eliminar**) para invalidar el token.
+1. En el panel de Meta, **App settings → Basic**, pulsa **Reset** junto al **App Secret** para regenerarlo.
+2. Invalida el token: quita el acceso de la app a la cuenta de Instagram desde la configuración del portfolio en Meta Business Suite (apartado de apps o integraciones conectadas). El nombre exacto del menú cambia a menudo; si no lo encuentras, desconectar la app del portfolio también invalida el token.
 3. Genera un token nuevo ([5.2](#token-de-acceso)) y actualiza el App Secret y el token en Insta Manager.
 
 ---
@@ -346,6 +335,8 @@ En todos esos casos, genera un token nuevo como arriba.
 | Otros túneles (ngrok, etc.) | Solo pruebas | Funcionan igual, pero las URL gratuitas cambian cada vez y algunas muestran una página de aviso que impide a Meta descargar el archivo. |
 
 > Las publicaciones **programadas** solo salen si el servidor está **encendido y accesible** a la hora indicada. Con un túnel temporal en tu ordenador, si apagas el ordenador no se publica nada.
+
+Si cambias de dominio, actualiza `PUBLIC_BASE_URL`. La Redirect URL del panel solo hay que cambiarla si la usas ([3.4](#crear-app-meta)).
 
 Para comprobarlo, abre la URL de un medio subido (`https://tu-dominio/media/…`) **desde el móvil con los datos móviles** (sin wifi). Si se ve la imagen, Meta también podrá descargarla.
 
@@ -381,18 +372,18 @@ Para comprobarlo, abre la URL de un medio subido (`https://tu-dominio/media/…`
 
 > Consejo para vídeos: exporta en **MP4, H.264, AAC, 1080 × 1920, 30 fps**. Es la combinación que menos problemas da.
 
-### 10.4 Lo que la API NO permite (hay que hacerlo desde la app de Instagram)
+### 10.4 Lo que Insta Manager no hace (hay que hacerlo desde la app de Instagram)
 
 - **Filtros** y efectos de edición de Instagram.
-- **Música de la biblioteca de Instagram.** Con *Instagram Login* solo se publica el audio que ya lleve el vídeo. El nuevo *Instagram Audio API* es solo para *Facebook Login*. Se puede renombrar el audio original (`audio_name`) una sola vez.
+- **Música de la biblioteca de Instagram.** Solo se publica el audio que ya lleve el vídeo.
 - **Stickers en stories**: enlace, encuesta, ubicación, preguntas, música, etc. Sí se puede mencionar a usuarios sin sticker.
-- **Etiquetas de productos** (Instagram Shopping): no están disponibles con *Instagram Login*.
-- **Anuncios** ni promocionar publicaciones.
+- **Etiquetas de productos** (Instagram Shopping).
+- **Anuncios** ni promocionar publicaciones, aunque la configuración incluya permisos de anuncios.
 - Publicar en **Mejores amigos**, publicaciones **en directo** o **notas**.
 - Publicar en una cuenta **personal**.
 - Imágenes que no sean **JPEG**.
 
-Sí se puede, entre otras cosas: etiquetar a personas en fotos (`user_tags`), añadir hasta 3 **colaboradores** (feed, reels y carruseles; no en stories), indicar una **ubicación** (`location_id`, el ID de una página con ubicación), elegir si el reel sale también en el feed (`share_to_feed`), marcar el contenido como **generado con IA** (`is_ai_generated`) y publicar *reels de prueba* (*trial reels*).
+La API sí permite, entre otras cosas: etiquetar a personas en fotos (`user_tags`), añadir hasta 3 **colaboradores** (feed, reels y carruseles; no en stories), indicar una **ubicación** (`location_id`), elegir si el reel sale también en el feed (`share_to_feed`), marcar el contenido como **generado con IA** (`is_ai_generated`) y publicar *reels de prueba* (*trial reels*).
 
 ---
 
@@ -403,9 +394,9 @@ Los errores de la API llegan con un **código** (`code`) y, a veces, un **subcó
 
 | Código / subcódigo | Mensaje (resumen) | Qué significa | Solución |
 |---|---|---|---|
-| **190** | *Invalid OAuth access token* / *Error validating access token* | El token ha caducado, se ha revocado o está mal copiado. | Genera un token nuevo ([paso 8](#renovacion-del-token)) y pégalo sin espacios al principio ni al final. |
-| **10** o **200** | *Permission denied* / *does not have permission* | Falta un permiso o la cuenta no es tester de la app. | Revisa que aceptaste `instagram_business_basic` e `instagram_business_content_publish`, que la invitación de tester está aceptada ([4.3](#permisos)) y genera el token de nuevo. |
-| **100** | *Invalid parameter* / *Unsupported get request* | Algún dato no es válido. A menudo es un **igUserId** incorrecto (por ejemplo, se copió `id` en lugar de `user_id`) o un **App ID de Meta** en vez del de Instagram. | Repasa el [paso 6](#id-de-usuario) y el [5.1](#token-de-acceso). |
+| **190** | *Invalid OAuth access token* / *Error validating access token* | El token se ha revocado, ha caducado o está mal copiado. | Genera un token nuevo ([paso 8](#renovacion-del-token)) y pégalo sin espacios al principio ni al final. |
+| **10** o **200** | *Permission denied* / *does not have permission* | Falta un permiso o la cuenta no es tester de la app. | Revisa que la configuración incluye `instagram_basic` e `instagram_content_publish`, que la invitación de tester está aceptada ([5.2](#token-de-acceso)) y genera el token de nuevo. |
+| **100** | *Invalid parameter* / *Unsupported get request* | Algún dato no es válido. A menudo es un **igUserId** incorrecto, o el **tipo de conexión** de la cuenta no coincide con el token. | Repasa el [paso 6](#id-de-usuario) y comprueba que el tipo de conexión es **Facebook / Unified Login** ([paso 7](#datos-en-la-app)). |
 | 100 / **2207028** | El carrusel necesita entre 2 y 10 elementos | Número de elementos fuera de rango. | Ajusta el número de fotos o vídeos. |
 | 100 / **2207023** | Tipo de medio desconocido | El tipo de publicación no coincide con el archivo. | Revisa que el archivo es del tipo elegido (imagen o vídeo). |
 | **9004 / 2207052** | *The media could not be fetched from this uri* | Meta **no puede descargar** el archivo desde tu servidor. | Revisa `PUBLIC_BASE_URL`, HTTPS y que no sea `localhost` ([paso 9](#url-publica)). |
@@ -424,9 +415,12 @@ Los errores de la API llegan con un **código** (`code`) y, a veces, un **subcó
 | **4 / 2207051** | *We restrict certain activity to protect our community* | Instagram ha considerado la acción como posible spam. | Entra en la app de Instagram, revisa los avisos y, si no es spam, indícalo. Reduce la frecuencia. |
 | **25 / 2207050** | *The Instagram account is restricted* | Cuenta restringida, inactiva o pendiente de verificación. | Entra en la app de Instagram y completa lo que te pida. |
 | **4**, **17**, **32**, **613** | *Application request limit reached* / *User request limit reached* | Demasiadas llamadas a la API en poco tiempo. | Espera un rato. Se recupera solo. |
-| (sin código) "Invalid redirect_uri" o "redirect_uri mismatch" | Solo en el flujo OAuth | La URL de redirección no coincide con la del panel. | Haz que coincidan exactamente, incluida la barra final ([3.3](#crear-app-meta)). |
-| (sin código) No aparece la invitación de tester | — | La invitación solo se ve en la web. | Entra en instagram.com → **Configuración → Permisos del sitio web → Apps y sitios web → Invitaciones de tester** ([4.3](#permisos)). |
-| (sin código) No aparece "API setup with Instagram login" | — | La app no es de tipo Business, o es una app nueva que solo admite *Unified Login*. | Crea la app como **Business** ([3.1](#crear-app-meta)). Si aun así solo sale *Unified login*, lee el aviso del principio. |
+| (sin código) *"Sorry, the link you followed may be broken…"* en developers.facebook.com/apps | — | No has iniciado sesión con una cuenta personal de Facebook (quizá tienes abierta una cuenta de trabajo de Business Suite), o no estás registrado como desarrollador. | Ver el aviso del [paso 1](#requisitos). |
+| (sin código) El nombre de la app da error | *Certain terms like "insta" are not allowed* | El nombre contiene una marca de Meta o parte de ella. | Quita "insta", "gram", "FB", "face", "book"… ([3.1](#crear-app-meta)). |
+| (sin código) *"Business portfolio selection is mandatory…"* | — | La app no está conectada a un portfolio comercial. | Conéctala ([3.2](#conectar-portfolio)). |
+| (sin código) No aparece la invitación de tester | — | La invitación solo se ve en la web. | Entra en instagram.com → **Configuración → Permisos del sitio web → Apps y sitios web → Invitaciones de tester** ([5.2](#token-de-acceso)). |
+| (sin código) No aparece la cuenta al generar el token | — | La cuenta de Instagram está en otro portfolio distinto del de la app. | Al iniciar sesión, elige el portfolio correcto; o conecta la app al portfolio donde está la cuenta. |
+| (sin código) "Invalid redirect_uri" o "redirect_uri mismatch" | Solo con el enlace de login | La URL de redirección no coincide con la registrada. | Haz que coincidan exactamente, incluida la barra final ([3.4](#crear-app-meta)). |
 
 ---
 
@@ -436,17 +430,44 @@ Los errores de la API llegan con un **código** (`code`) y, a veces, un **subcó
 Marca cada punto antes de dar la configuración por terminada:
 
 - [ ] @momentsviajes es una cuenta **profesional** (Empresa o Creador) y **pública**.
-- [ ] Tengo cuenta de **desarrollador de Meta** y he creado una app de tipo **Business**.
-- [ ] La app tiene el producto **Instagram** con **API setup with Instagram login** (no Facebook login ni Unified login).
-- [ ] He configurado una **Redirect URL** HTTPS en *Business login settings*.
+- [ ] He entrado en Meta for Developers con mi **cuenta personal de Facebook** y estoy registrado como desarrollador.
+- [ ] He creado la app con el caso de uso **Manage messaging & content on Instagram**.
+- [ ] La app está conectada al **portfolio comercial** de @momentsviajes.
+- [ ] En **API setup with Unified login** hay una configuración **Instagram API (Unified Login)** marcada como **Selected**.
 - [ ] He rellenado la **Privacy Policy URL** en *App settings → Basic*.
-- [ ] La app está en **modo Development** y @momentsviajes aparece como **Instagram Tester** con la invitación **aceptada**.
-- [ ] He aceptado los permisos `instagram_business_basic` e `instagram_business_content_publish`.
+- [ ] La app está **Unpublished** (modo desarrollo) y @momentsviajes es **Instagram Tester** con la invitación **aceptada**.
 - [ ] He generado el **token** con **Generate token** y lo he pegado directamente en Insta Manager.
-- [ ] He copiado el **Instagram app ID** y el **Instagram app secret** (no los de *App settings → Basic*).
-- [ ] He copiado el **igUserId** (`user_id`, suele empezar por `1784…`).
-- [ ] He elegido la **zona horaria** (`Europe/Madrid`).
+- [ ] He copiado el **App ID** y el **App Secret de Meta** (*App settings → Basic*).
+- [ ] He copiado el **igUserId** (de `/me/assigned_instagram_accounts`, suele empezar por `1784…`).
+- [ ] En Insta Manager, el tipo de conexión es **Facebook / Unified Login** y la zona horaria es `Europe/Madrid`.
 - [ ] En **Cuentas**, el botón **Verificar** muestra `momentsviajes` y el estado **OK**.
 - [ ] `PUBLIC_BASE_URL` es una dirección **HTTPS pública** y la URL de un medio se abre desde el móvil con datos móviles.
 - [ ] He publicado una **foto de prueba** (JPEG, 1080 × 1350) y aparece en Instagram.
 - [ ] No he compartido el **App Secret** ni el **token** con nadie, ni los he guardado fuera de la app.
+
+---
+
+<a id="anexo-instagram-login"></a>
+## 13. Anexo: apps antiguas con Instagram Login
+
+Solo para apps creadas antes de noviembre de 2026 que ya tienen la pestaña **API setup with Instagram login**. Siguen funcionando, sin fecha de fin anunciada, pero Meta solo añade novedades a Unified Login. En Insta Manager se usa el tipo de conexión **Instagram Login (graph.instagram.com)**.
+
+Diferencias con el resto de la guía:
+
+| | Instagram Login | Unified Login |
+|---|---|---|
+| App ID y App Secret | **Instagram app ID / secret**: *Instagram → API setup with Instagram login → Business login settings* | De Meta: *App settings → Basic* |
+| Token | Instagram User access token, **60 días** | System-user access token, normalmente sin caducidad |
+| Servidor | `graph.instagram.com` | `graph.facebook.com` |
+| Permisos | `instagram_business_basic`, `instagram_business_content_publish`, … | `instagram_basic`, `instagram_content_publish`, … |
+| igUserId | Campo `user_id` (no `id`) de `https://graph.instagram.com/v27.0/me?fields=user_id,username&access_token=<TOKEN>` | `id` de `/me/assigned_instagram_accounts` |
+
+**Token y renovación con Instagram Login:**
+
+- Se genera en **Instagram → API setup with Instagram login → 1. Generate access tokens → Add account → Generate token**. Ya es de larga duración (60 días).
+- Se puede renovar si tiene **al menos 24 horas**, **no ha caducado** y se concedió `instagram_business_basic`. Cada renovación da otros 60 días.
+- **Insta Manager lo renueva sola** antes de que caduque (`GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token`). También puedes pulsar **Renovar token** en **Cuentas**. El servidor tiene que estar encendido de vez en cuando: si está apagado más de 60 días seguidos, el token caduca.
+- Un token caducado no se puede renovar: genera uno nuevo y pégalo en **Cuentas → Editar**.
+- También deja de funcionar si cambias la contraseña de Instagram, quitas el acceso de la app (**Configuración → Permisos del sitio web → Apps y sitios web**) o regeneras el Instagram app secret.
+
+Pasarse a Unified Login exige que la cuenta se conecte de nuevo una vez. Consulta la [guía de migración de Meta](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/migration-guide).

@@ -12,7 +12,7 @@ export const CONFIG_DOC_ANCHORS = {
   appSecret: 'token-de-acceso',
   accessToken: 'token-de-acceso',
   timezone: 'datos-en-la-app',
-  apiMode: 'crear-app-meta',
+  apiMode: 'tipo-de-conexion',
 } as const;
 
 export function configDocLink(section: keyof typeof CONFIG_DOC_ANCHORS): string {
