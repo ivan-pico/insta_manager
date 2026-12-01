@@ -23,12 +23,13 @@ const { loadConfig } = await import(pathToFileURL(path.join(root, 'server/dist/c
 export const E2E = {
   port: Number(process.env.E2E_PORT ?? 3100),
   simPort: Number(process.env.E2E_SIM_PORT ?? 3101),
+  basePath: process.env.E2E_BASE_PATH ?? '',
   adminUser: 'admin',
   adminPassword: 'e2e-password-123',
 };
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'insta-manager-e2e-'));
-const serverUrl = `http://127.0.0.1:${E2E.port}`;
+const serverUrl = `http://127.0.0.1:${E2E.port}${E2E.basePath}`;
 const simUrl = `http://127.0.0.1:${E2E.simPort}`;
 
 // Reloj del servidor ajustable desde los tests (para probar la programación sin esperar minutos).
@@ -48,6 +49,7 @@ const config = loadConfig({
   NODE_ENV: 'test',
   HOST: '127.0.0.1',
   PORT: String(E2E.port),
+  BASE_PATH: E2E.basePath,
   LOG_LEVEL: process.env.E2E_LOG_LEVEL ?? 'silent',
   PUBLIC_BASE_URL: serverUrl,
   ENCRYPTION_KEY: randomBytes(32).toString('base64'),
