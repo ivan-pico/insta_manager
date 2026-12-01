@@ -23,6 +23,8 @@ export type AccountRow = {
   last_error: string | null;
   last_sync_at: string | null;
   last_sync_error: string | null;
+  paused_until: string | null;
+  pause_reason: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -45,6 +47,9 @@ export type AccountDto = {
   lastError: string | null;
   lastSyncAt: string | null;
   lastSyncError: string | null;
+  /** Si es futuro, el programador no publica en esta cuenta (rate limit o cuota diaria agotada). */
+  pausedUntil: string | null;
+  pauseReason: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -67,6 +72,8 @@ export function toAccountDto(row: AccountRow): AccountDto {
     lastError: row.last_error,
     lastSyncAt: row.last_sync_at,
     lastSyncError: row.last_sync_error,
+    pausedUntil: row.paused_until,
+    pauseReason: row.pause_reason,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -91,6 +98,8 @@ const UPDATABLE_COLUMNS: (keyof Updatable)[] = [
   'last_error',
   'last_sync_at',
   'last_sync_error',
+  'paused_until',
+  'pause_reason',
 ];
 
 export class AccountsRepo {
@@ -102,6 +111,13 @@ export class AccountsRepo {
 
   get(id: string): AccountRow | undefined {
     return this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as AccountRow | undefined;
+  }
+
+  /** Cuenta con ese igUserId (excluyendo `exceptId`), si existe. */
+  findByIgUserId(igUserId: string, exceptId?: string): AccountRow | undefined {
+    return this.db
+      .prepare('SELECT * FROM accounts WHERE ig_user_id = ? AND id <> ?')
+      .get(igUserId, exceptId ?? '') as AccountRow | undefined;
   }
 
   create(input: {
@@ -132,6 +148,8 @@ export class AccountsRepo {
       last_error: null,
       last_sync_at: null,
       last_sync_error: null,
+      paused_until: null,
+      pause_reason: null,
       created_at: now,
       updated_at: now,
     };
@@ -157,6 +175,13 @@ export class AccountsRepo {
         .run({ ...Object.fromEntries(entries), updated_at: new Date().toISOString(), id });
     }
     return this.get(id);
+  }
+
+  /** Quita las pausas ya vencidas. */
+  clearExpiredPauses(nowIso: string): void {
+    this.db
+      .prepare('UPDATE accounts SET paused_until = NULL, pause_reason = NULL WHERE paused_until IS NOT NULL AND paused_until <= ?')
+      .run(nowIso);
   }
 
   delete(id: string): boolean {

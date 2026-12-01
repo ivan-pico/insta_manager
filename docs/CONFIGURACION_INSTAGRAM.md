@@ -192,9 +192,27 @@ Con Unified Login los permisos se llaman `instagram_*`, no `instagram_business_*
 |---|---|---|
 | `instagram_basic` | Leer el perfil (usuario, foto, seguidores) y la lista de publicaciones. | **Sí** (siempre incluido) |
 | `instagram_content_publish` | Publicar fotos, carruseles, reels y stories. | **Sí** |
-| `instagram_manage_comments` | Leer, responder y moderar comentarios. | Opcional (fase futura) |
+| `instagram_manage_comments` | Leer, responder, ocultar y borrar comentarios (panel de comentarios, v0.3.0). | Opcional: solo si usas los comentarios |
+| `instagram_manage_contents` | **Borrar publicaciones de Instagram** desde la app (v0.3.0). | Opcional: solo si quieres usar «Borrar de Instagram» |
+| `pages_read_engagement` | Acompaña a `instagram_manage_contents` y a `instagram_manage_comments` en Facebook Login. | Opcional: solo si borras publicaciones o usas los comentarios |
 | `instagram_manage_messages` | Leer y enviar mensajes directos. | Siempre incluido; Insta Manager aún no lo usa |
 | `ads_management`, `ads_read` | Gestionar y leer anuncios. | Opcional; Insta Manager no los usa |
+
+<a id="permisos-borrado"></a>
+#### Para borrar publicaciones y gestionar comentarios (v0.3.0)
+
+Estas dos funciones **no se activan solas**: la app de Meta y el token tienen que incluir permisos extra. Si faltan, Insta Manager lo avisa con un mensaje claro y no rompe nada.
+
+1. En el panel de Meta: **Casos de uso → Personalizar → Permisos y funciones** (*Use cases → Customize → Permissions and features*) de tu caso de uso de Instagram. Añade:
+   - `instagram_manage_contents` y `pages_read_engagement` (borrar publicaciones),
+   - `instagram_manage_comments` (comentarios; también con `pages_read_engagement`).
+2. **Genera un token nuevo** (los permisos solo entran en tokens creados después: [paso 5.2](#token-de-acceso)) y pégalo en **Cuentas → Editar**.
+3. Pulsa «Probar conexión».
+
+- Borrar publicaciones **solo está disponible con Facebook / Unified Login**. Con Instagram Login la API de Meta no ofrece esa operación, y Insta Manager no muestra el botón.
+- Con Instagram Login los comentarios usan el permiso `instagram_business_manage_comments`.
+- Mientras la app esté en modo desarrollo (Standard Access) estos permisos funcionan para las cuentas con rol en la app, igual que la publicación.
+- El borrado es **irreversible** y no se puede borrar un elemento suelto de un carrusel (solo el carrusel completo) ni una publicación de anuncio.
 
 ### 4.2 ¿Hace falta la revisión de la app (App Review)?
 
@@ -399,6 +417,8 @@ Los errores de la API llegan con un **código** (`code`) y, a veces, un **subcó
 |---|---|---|---|
 | **190** | *Invalid OAuth access token* / *Error validating access token* | El token se ha revocado, ha caducado o está mal copiado. | Genera un token nuevo ([paso 8](#renovacion-del-token)) y pégalo sin espacios al principio ni al final. |
 | **10** o **200** | *Permission denied* / *does not have permission* | Falta un permiso o la cuenta no es tester de la app. | Revisa que la configuración incluye `instagram_basic` e `instagram_content_publish`, que la invitación de tester está aceptada ([5.2](#token-de-acceso)) y genera el token de nuevo. |
+| **10** o **200** al **borrar** o al usar **comentarios** | *Permission denied* | Falta `instagram_manage_contents` (borrar) o `instagram_manage_comments` + `pages_read_engagement` (comentarios; en Instagram Login, `instagram_business_manage_comments`). | Añade el permiso en Meta y [genera un token nuevo](#permisos-borrado). Insta Manager muestra «Falta el permiso instagram_manage_contents en la app de Meta; añádelo y genera un token nuevo». |
+| **-1 / 2207073** al borrar | *Media type not supported* | Intentas borrar un elemento suelto de un carrusel o una publicación de anuncio. | Borra el carrusel completo; los anuncios se gestionan desde el Administrador de anuncios. |
 | **100** | *Invalid parameter* / *Unsupported get request* | Algún dato no es válido. A menudo es un **igUserId** incorrecto, o el **tipo de conexión** de la cuenta no coincide con el token. | Repasa el [paso 6](#id-de-usuario) y comprueba que el tipo de conexión es **Facebook / Unified Login** ([paso 7](#datos-en-la-app)). |
 | 100 / **2207028** | El carrusel necesita entre 2 y 10 elementos | Número de elementos fuera de rango. | Ajusta el número de fotos o vídeos. |
 | 100 / **2207023** | Tipo de medio desconocido | El tipo de publicación no coincide con el archivo. | Revisa que el archivo es del tipo elegido (imagen o vídeo). |

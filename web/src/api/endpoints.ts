@@ -2,8 +2,12 @@ import { ApiError, absoluteUrl, apiRequest, ensureCsrfToken, notifyUnauthorized 
 import type {
   Account,
   AccountInput,
+  AccountUsage,
   CleanupPreview,
   CleanupResult,
+  CommentSource,
+  CommentsPage,
+  DeleteOnInstagramResult,
   InstagramPost,
   SyncResult,
   Media,
@@ -39,6 +43,7 @@ export const accountsApi = {
   syncMedia: (id: string) =>
     apiRequest<{ account: Account; sync: SyncResult }>(`/api/accounts/${id}/sync-media`, { method: 'POST' }),
   publishingLimit: (id: string) => apiRequest<PublishingLimit>(`/api/accounts/${id}/publishing-limit`),
+  usage: (id: string) => apiRequest<AccountUsage>(`/api/accounts/${id}/usage`),
 };
 
 // --- Publicaciones ---
@@ -56,6 +61,12 @@ export const postsApi = {
     apiRequest<{ post: Post }>(`/api/posts/${id}/publish`, { method: 'POST' }).then((r) => r.post),
   cancel: (id: string) =>
     apiRequest<{ post: Post }>(`/api/posts/${id}/cancel`, { method: 'POST' }).then((r) => r.post),
+  /** Borra la publicación en Instagram (irreversible). Solo cuentas con Facebook Login. */
+  deleteOnInstagram: (id: string) =>
+    apiRequest<DeleteOnInstagramResult & { post: Post }>(`/api/posts/${id}/delete-on-instagram`, {
+      method: 'POST',
+      body: { confirm: 'BORRAR' },
+    }),
   retry: (id: string) =>
     apiRequest<{ post: Post }>(`/api/posts/${id}/retry`, { method: 'POST' }).then((r) => r.post),
   remove: (id: string) => apiRequest<void>(`/api/posts/${id}`, { method: 'DELETE' }),
@@ -63,8 +74,25 @@ export const postsApi = {
 
 // --- Publicaciones ya existentes en Instagram (solo lectura) ---
 export const instagramMediaApi = {
+  get: (id: string) => apiRequest<{ media: InstagramPost }>(`/api/instagram-media/${id}`).then((r) => r.media),
   list: (filters: { accountId?: string; from?: string; to?: string }) =>
     apiRequest<{ media: InstagramPost[] }>('/api/instagram-media', { query: filters }).then((r) => r.media),
+  /** Borra la publicación en Instagram (irreversible). Solo cuentas con Facebook Login. */
+  remove: (id: string) =>
+    apiRequest<DeleteOnInstagramResult>(`/api/instagram-media/${id}`, { method: 'DELETE', body: { confirm: 'BORRAR' } }),
+};
+
+// --- Comentarios de una publicación ---
+const commentsBase = (src: CommentSource) => `/api/${src.kind}/${src.id}/comments`;
+export const commentsApi = {
+  list: (src: CommentSource, after?: string | null) =>
+    apiRequest<CommentsPage>(commentsBase(src), { query: { after: after ?? undefined } }),
+  reply: (src: CommentSource, commentId: string, message: string) =>
+    apiRequest<{ id: string }>(`${commentsBase(src)}/${commentId}/replies`, { method: 'POST', body: { message } }),
+  setHidden: (src: CommentSource, commentId: string, hidden: boolean) =>
+    apiRequest<{ id: string; hidden: boolean }>(`${commentsBase(src)}/${commentId}`, { method: 'PATCH', body: { hidden } }),
+  remove: (src: CommentSource, commentId: string) =>
+    apiRequest<void>(`${commentsBase(src)}/${commentId}`, { method: 'DELETE' }),
 };
 
 // --- Medios ---
@@ -86,9 +114,9 @@ export type UploadHandle = { promise: Promise<Media>; abort: () => void };
 
 /**
  * Sube un archivo con XMLHttpRequest para poder informar del progreso (0-100).
- * Campo multipart: `file`.
+ * Campos multipart: `accountId` (cuenta dueña del medio) y `file`.
  */
-export function uploadMedia(file: File, onProgress?: (percent: number) => void): UploadHandle {
+export function uploadMedia(file: File, onProgress?: (percent: number) => void, accountId?: string): UploadHandle {
   const xhr = new XMLHttpRequest();
   const promise = (async () => {
     const token = await ensureCsrfToken();
@@ -121,6 +149,8 @@ export function uploadMedia(file: File, onProgress?: (percent: number) => void):
       xhr.onerror = () => reject(new ApiError(0, 'NETWORK_ERROR', 'Error de red al subir el archivo.'));
       xhr.onabort = () => reject(new ApiError(0, 'ABORTED', 'Subida cancelada.'));
       const form = new FormData();
+      // El servidor liga el medio a la cuenta: solo esa cuenta podrá usarlo en publicaciones.
+      if (accountId) form.append('accountId', accountId);
       form.append('file', file);
       xhr.send(form);
     });

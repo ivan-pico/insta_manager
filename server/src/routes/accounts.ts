@@ -1,7 +1,9 @@
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
-import { conflict, notFound } from '../errors.js';
+import { AppError, conflict, notFound } from '../errors.js';
 import { API_MODES, toAccountDto, type AccountRow, type ApiMode } from '../repos/accounts.js';
 import { AccountsService } from '../services/accounts.js';
 import { SyncService, syncHttpError } from '../services/sync.js';
@@ -53,6 +55,14 @@ const updateSchema = z.object({
 
 const idParams = z.object({ id: z.string().min(1) });
 
+const duplicateError = (other: AccountRow) =>
+  new AppError(
+    409,
+    'ACCOUNT_DUPLICATE',
+    `Ya existe una cuenta con ese ID de Instagram («${other.label}»). Una misma cuenta de Instagram solo puede darse de alta una vez.`,
+    [{ field: 'igUserId', message: `Ya está en uso por la cuenta «${other.label}»` }],
+  );
+
 export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const service = new AccountsService(ctx);
   const sync = new SyncService(ctx);
@@ -62,6 +72,8 @@ export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Prom
 
   app.post('/api/accounts', async (request, reply) => {
     const body = parse(createSchema, request.body);
+    const other = ctx.accounts.findByIgUserId(body.igUserId);
+    if (other) throw duplicateError(other);
     const row = ctx.accounts.create({
       label: body.label,
       ig_user_id: body.igUserId,
@@ -83,6 +95,10 @@ export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Prom
     const { id } = parse(idParams, request.params);
     const body = parse(updateSchema, request.body);
     const current = service.getOr404(id);
+    if (body.igUserId !== undefined && body.igUserId !== current.ig_user_id) {
+      const other = ctx.accounts.findByIgUserId(body.igUserId, id);
+      if (other) throw duplicateError(other);
+    }
     const now = ctx.now().toISOString();
     const newToken = body.accessToken?.trim() ? body.accessToken.trim() : null;
     const newSecret = body.appSecret ? body.appSecret : null;
@@ -112,8 +128,33 @@ export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Prom
     if (ctx.posts.countByAccountAndStatus(id, 'publishing') > 0) {
       throw conflict('ACCOUNT_BUSY', 'La cuenta tiene una publicación en curso; espera a que termine');
     }
-    ctx.accounts.delete(id);
+    // Se borran también sus medios (los de publicaciones pendientes caen con ellas): no quedan
+    // archivos huérfanos que otra cuenta pueda reutilizar.
+    const uploadsDir = path.resolve(ctx.config.UPLOADS_DIR);
+    const mediaRows = ctx.media.forAccountDeletion(id);
+    ctx.db.transaction(() => {
+      ctx.accounts.delete(id);
+      for (const m of mediaRows) ctx.media.delete(m.id);
+    })();
+    for (const m of mediaRows) await rm(path.join(uploadsDir, m.filename), { force: true });
+    request.log.info({ accountId: id, mediaDeleted: mediaRows.length }, 'Cuenta borrada');
     return reply.status(204).send();
+  });
+
+  // Qué se perdería al borrar la cuenta (la web lo muestra en la confirmación).
+  app.get('/api/accounts/:id/usage', async (request) => {
+    const { id } = parse(idParams, request.params);
+    service.getOr404(id);
+    const posts = ctx.posts.usageByAccount(id);
+    const media = ctx.media.forAccountDeletion(id).filter((m) => !m.deleted_at);
+    return {
+      pendingPosts: posts.pending,
+      publishedPosts: posts.published,
+      totalPosts: posts.total,
+      mediaCount: media.length,
+      mediaSizeBytes: media.reduce((n, m) => n + m.size_bytes, 0),
+      instagramMediaCount: ctx.instagramMedia.count(id),
+    };
   });
 
   app.post('/api/accounts/:id/verify', async (request) => {

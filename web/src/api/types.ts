@@ -26,8 +26,21 @@ export type Account = {
   /** Última sincronización de publicaciones de Instagram (null = nunca). */
   lastSyncAt: string | null;
   lastSyncError: string | null;
+  /** Si es una fecha futura, el programador no publica en la cuenta (rate limit o cuota agotada). */
+  pausedUntil?: string | null;
+  pauseReason?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/** Lo que se perdería al borrar una cuenta (`GET /api/accounts/:id/usage`). */
+export type AccountUsage = {
+  pendingPosts: number;
+  publishedPosts: number;
+  totalPosts: number;
+  mediaCount: number;
+  mediaSizeBytes: number;
+  instagramMediaCount: number;
 };
 
 export type AccountInput = {
@@ -116,6 +129,8 @@ export type Post = {
   igMediaId: string | null;
   permalink: string | null;
   publishedAt: string | null;
+  /** Fecha en que se borró de Instagram desde la app (el estado sigue siendo `published`). */
+  deletedOnInstagramAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -178,4 +193,28 @@ export type ValidationDetail = { field: string; message: string };
 
 export type ApiErrorBody = {
   error: { code: string; message: string; details?: ValidationDetail[] };
+};
+
+/** Comentario de una publicación de Instagram (con sus respuestas). */
+export type IgComment = {
+  id: string;
+  text: string;
+  username: string | null;
+  timestamp: string | null;
+  likeCount: number | null;
+  hidden: boolean;
+  replies: IgComment[];
+};
+
+export type CommentsPage = { comments: IgComment[]; nextAfter: string | null };
+
+/** De dónde cuelgan los comentarios: una publicación sincronizada o un post publicado desde la app. */
+export type CommentSource = { kind: 'instagram-media' | 'posts'; id: string };
+
+export type DeleteOnInstagramResult = {
+  deleted: true;
+  igMediaId: string;
+  via: 'DELETE' | 'POST';
+  alreadyGone: boolean;
+  postIds: string[];
 };

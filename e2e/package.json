@@ -1,6 +1,6 @@
 {
   "name": "e2e",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Pruebas E2E (Playwright) de Insta Manager contra el servidor real y un simulador de la Graph API",

@@ -36,6 +36,13 @@ async function createAccount(s: Session, extra: Json = {}) {
   return res.json().account as Json;
 }
 
+/** Cuenta ya verificada (las publicaciones se rechazan en cuentas `unverified` o `error`). */
+async function createReadyAccount(s: Session, extra: Json = {}) {
+  const account = await createAccount(s, extra);
+  t.ctx.accounts.update(account.id as string, { status: 'ok' });
+  return { ...account, status: 'ok' } as Json;
+}
+
 async function uploadImage(s: Session, w = 1080, h = 1080) {
   const res = await upload(t, s, await jpeg(w, h));
   expect(res.statusCode).toBe(201);
@@ -52,7 +59,7 @@ describe('salud', () => {
   it('GET /api/health sin sesión', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ status: 'ok', version: '0.2.0' });
+    expect(res.json()).toEqual({ status: 'ok', version: '0.3.0' });
   });
 
   it('rutas desconocidas de /api → 404 con formato de error', async () => {
@@ -437,7 +444,7 @@ describe('publicaciones', () => {
   beforeEach(async () => {
     t = await createTestApp();
     s = await login(t);
-    account = await createAccount(s);
+    account = await createReadyAccount(s);
   });
 
   it('crea un borrador', async () => {
@@ -673,7 +680,7 @@ describe('publicaciones', () => {
     });
     t = await createTestApp({ graph });
     s = await login(t);
-    account = await createAccount(s);
+    account = await createReadyAccount(s);
     const media = await uploadImage(s);
     const p = (
       await authed(t, s)('POST', '/api/posts', { accountId: account.id, type: 'image', caption: '', mediaIds: [media.id], action: 'publish_now' })

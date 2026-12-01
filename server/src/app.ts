@@ -20,6 +20,7 @@ import { AppError } from './errors.js';
 import { configureSharp } from './media/queue.js';
 import { accountRoutes } from './routes/accounts.js';
 import { authRoutes } from './routes/auth.js';
+import { instagramContentRoutes } from './routes/instagram-content.js';
 import { mediaRoutes } from './routes/media.js';
 import { postRoutes } from './routes/posts.js';
 import { storageRoutes } from './routes/storage.js';
@@ -76,7 +77,7 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
   configureSharp({ concurrency: config.SHARP_CONCURRENCY, cache: config.SHARP_CACHE });
 
   const db = opts.db ?? openDatabase(config.DATABASE_PATH);
-  runMigrations(db);
+  runMigrations(db, undefined, app.log);
   await mkdir(path.resolve(config.UPLOADS_DIR), { recursive: true });
 
   const ctx = createContext(config, db, app.log, opts);
@@ -148,6 +149,7 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
       await mediaRoutes(scope, ctx);
       await storageRoutes(scope, ctx);
       await postRoutes(scope, ctx, scheduler);
+      await instagramContentRoutes(scope, ctx);
 
       if (webDist && indexHtml) {
         const sendIndex = (_request: FastifyRequest, reply: FastifyReply) =>

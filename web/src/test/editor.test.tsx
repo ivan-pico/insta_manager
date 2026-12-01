@@ -19,14 +19,14 @@ vi.mock('../api/endpoints', async (importOriginal) => {
   const { db, nextId } = await import('../mocks/db');
   return {
     ...original,
-    uploadMedia: (file: File, onProgress?: (p: number) => void) => ({
+    uploadMedia: (file: File, onProgress?: (p: number) => void, accountId?: string) => ({
       abort: () => undefined,
       promise: (async () => {
         onProgress?.(50);
         await Promise.resolve();
         const media = {
           id: nextId('med'),
-          accountId: null,
+          accountId: accountId ?? null,
           kind: file.type.startsWith('video/') ? ('video' as const) : ('image' as const),
           mimeType: file.type,
           sizeBytes: file.size,

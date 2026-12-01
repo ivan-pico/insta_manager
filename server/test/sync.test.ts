@@ -81,10 +81,11 @@ afterEach(async () => {
   await t?.close();
 });
 
+let seedSeq = 0;
 function seedAccount(extra: Partial<AccountRow> = {}, mode: ApiMode = 'instagram_login'): AccountRow {
   const row = t.ctx.accounts.create({
     label: 'Prueba',
-    ig_user_id: IG,
+    ig_user_id: seedSeq++ === 0 ? IG : `${IG}${seedSeq}`,
     api_mode: mode,
     app_id: '1',
     app_secret_enc: null,

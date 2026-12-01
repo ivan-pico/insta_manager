@@ -1,5 +1,5 @@
 import { HttpResponse, delay, http, type HttpResponseResolver } from 'msw';
-import type { Account, AccountInput, Media, Post, PostInput, PostStatus, ValidationDetail } from '../api/types';
+import type { Account, AccountInput, IgComment, Media, Post, PostInput, PostStatus, ValidationDetail } from '../api/types';
 import { captionErrors, kindFromMime, mediaCountError, scheduleError } from '../lib/rules';
 import { db, nextId } from './db';
 
@@ -78,7 +78,111 @@ function simulatePublish(post: Post) {
   }, LATENCY ? 2500 : 0);
 }
 
+/** Respuesta de error si la cuenta no puede borrar (Instagram Login) o falta el permiso (simulado con `db.secrets`). */
+function deleteDenied(accountId: string) {
+  const account = findAccount(accountId);
+  if (!account || account.apiMode !== 'facebook_login')
+    return apiError(422, 'DELETE_UNSUPPORTED_MODE', 'Con Instagram Login la API de Instagram no permite borrar publicaciones.');
+  if (db.secrets[accountId]?.accessToken === 'sin-permiso')
+    return apiError(
+      403,
+      'INSTAGRAM_PERMISSION_MISSING',
+      'Falta el permiso instagram_manage_contents en la app de Meta; añádelo y genera un token nuevo',
+    );
+  return null;
+}
+
+function markPostsDeleted(accountId: string, igMediaId: string): string[] {
+  const ids: string[] = [];
+  for (const p of db.posts) {
+    if (p.accountId === accountId && p.igMediaId === igMediaId && !p.deletedOnInstagramAt) {
+      p.deletedOnInstagramAt = now();
+      ids.push(p.id);
+    }
+  }
+  return ids;
+}
+
+type CommentKind = 'instagram-media' | 'posts';
+
+/** Comentarios de un origen, agrupados bajo la clave `<kind>:<id>`. */
+function commentList(kind: CommentKind, id: string) {
+  return (db.comments[`${kind}:${id}`] ??= []);
+}
+
+function findComment(list: IgComment[], commentId: string): IgComment | undefined {
+  for (const c of list) {
+    if (c.id === commentId) return c;
+    const r = findComment(c.replies, commentId);
+    if (r) return r;
+  }
+  return undefined;
+}
+
+function removeComment(list: IgComment[], commentId: string): boolean {
+  const i = list.findIndex((c) => c.id === commentId);
+  if (i >= 0) {
+    list.splice(i, 1);
+    return true;
+  }
+  return list.some((c) => removeComment(c.replies, commentId));
+}
+
+function commentHandlers(kind: CommentKind) {
+  const base = `/api/${kind}/:id/comments`;
+  const exists = (id: string) => (kind === 'posts' ? Boolean(findPost(id)) : db.instagramMedia.some((m) => m.id === id));
+  return [
+    http.get(
+      base,
+      authed(({ params }) => {
+        const id = params.id as string;
+        if (!exists(id)) return apiError(404, 'NOT_FOUND', 'Publicación no encontrada.');
+        return HttpResponse.json({ comments: commentList(kind, id), nextAfter: null });
+      }),
+    ),
+    http.post(
+      `${base}/:commentId/replies`,
+      authed(async ({ request, params }) => {
+        const list = commentList(kind, params.id as string);
+        const parent = findComment(list, params.commentId as string);
+        if (!parent) return apiError(404, 'COMMENT_NOT_FOUND', 'El comentario ya no existe en Instagram.');
+        const { message } = (await request.json()) as { message: string };
+        const reply: IgComment = {
+          id: nextId('rep'),
+          text: message,
+          username: 'mi_cuenta',
+          timestamp: now(),
+          likeCount: 0,
+          hidden: false,
+          replies: [],
+        };
+        parent.replies.push(reply);
+        return HttpResponse.json({ id: reply.id }, { status: 201 });
+      }),
+    ),
+    http.patch(
+      `${base}/:commentId`,
+      authed(async ({ request, params }) => {
+        const c = findComment(commentList(kind, params.id as string), params.commentId as string);
+        if (!c) return apiError(404, 'COMMENT_NOT_FOUND', 'El comentario ya no existe en Instagram.');
+        const { hidden } = (await request.json()) as { hidden: boolean };
+        c.hidden = hidden;
+        return HttpResponse.json({ id: c.id, hidden });
+      }),
+    ),
+    http.delete(
+      `${base}/:commentId`,
+      authed(({ params }) => {
+        const ok = removeComment(commentList(kind, params.id as string), params.commentId as string);
+        return ok ? new HttpResponse(null, { status: 204 }) : apiError(404, 'COMMENT_NOT_FOUND', 'El comentario ya no existe en Instagram.');
+      }),
+    ),
+  ];
+}
+
 export const handlers = [
+  ...commentHandlers('instagram-media'),
+  ...commentHandlers('posts'),
   http.get('/api/health', () => HttpResponse.json({ status: 'ok', version: '0.1.0-mock' })),
 
   // --- Autenticación ---
@@ -131,6 +235,14 @@ export const handlers = [
       if (!body.appSecret) details.push({ field: 'appSecret', message: 'Obligatorio.' });
       if (!body.accessToken) details.push({ field: 'accessToken', message: 'Obligatorio.' });
       if (details.length) return apiError(422, 'VALIDATION_ERROR', 'Revisa los campos marcados.', details);
+      const dup = db.accounts.find((a) => a.igUserId === body.igUserId);
+      if (dup)
+        return apiError(
+          409,
+          'ACCOUNT_DUPLICATE',
+          `Ya existe una cuenta con ese ID de Instagram («${dup.label}»). Una misma cuenta de Instagram solo puede darse de alta una vez.`,
+          [{ field: 'igUserId', message: `Ya está en uso por la cuenta «${dup.label}»` }],
+        );
       const account: Account = {
         id: nextId('acc'),
         label: body.label,
@@ -176,10 +288,29 @@ export const handlers = [
       return HttpResponse.json({ account });
     }),
   ),
+  http.get(
+    '/api/accounts/:id/usage',
+    authed(({ params }) => {
+      const id = params.id as string;
+      if (!findAccount(id)) return apiError(404, 'NOT_FOUND', 'Cuenta no encontrada.');
+      const posts = db.posts.filter((p) => p.accountId === id);
+      const media = db.media.filter((m) => m.accountId === id);
+      return HttpResponse.json({
+        pendingPosts: posts.filter((p) => ['draft', 'scheduled', 'publishing', 'failed'].includes(p.status)).length,
+        publishedPosts: posts.filter((p) => p.status === 'published').length,
+        totalPosts: posts.length,
+        mediaCount: media.length,
+        mediaSizeBytes: media.reduce((n, m) => n + m.sizeBytes, 0),
+        instagramMediaCount: db.instagramMedia.filter((m) => m.accountId === id).length,
+      });
+    }),
+  ),
   http.delete(
     '/api/accounts/:id',
     authed(({ params }) => {
       db.accounts = db.accounts.filter((a) => a.id !== params.id);
+      db.posts = db.posts.filter((p) => p.accountId !== params.id);
+      db.media = db.media.filter((m) => m.accountId !== params.id);
       return new HttpResponse(null, { status: 204 });
     }),
   ),
@@ -252,6 +383,27 @@ export const handlers = [
     }),
   ),
   http.get(
+    '/api/instagram-media/:id',
+    authed(({ params }) => {
+      const media = db.instagramMedia.find((m) => m.id === params.id);
+      return media ? HttpResponse.json({ media }) : apiError(404, 'NOT_FOUND', 'Publicación de Instagram no encontrada.');
+    }),
+  ),
+  http.delete(
+    '/api/instagram-media/:id',
+    authed(async ({ request, params }) => {
+      const media = db.instagramMedia.find((m) => m.id === params.id);
+      if (!media) return apiError(404, 'NOT_FOUND', 'Publicación de Instagram no encontrada.');
+      const body = (await request.json().catch(() => ({}))) as { confirm?: unknown };
+      if (body.confirm !== 'BORRAR') return apiError(422, 'CONFIRMATION_REQUIRED', 'Falta la confirmación BORRAR.');
+      const denied = deleteDenied(media.accountId);
+      if (denied) return denied;
+      db.instagramMedia = db.instagramMedia.filter((m) => m.id !== media.id);
+      const postIds = markPostsDeleted(media.accountId, media.igMediaId);
+      return HttpResponse.json({ deleted: true, igMediaId: media.igMediaId, via: 'DELETE', alreadyGone: false, postIds });
+    }),
+  ),
+  http.get(
     '/api/accounts/:id/publishing-limit',
     authed(({ params }) =>
       HttpResponse.json(db.quota[params.id as string] ?? { quotaUsage: 0, quotaTotal: 50 }),
@@ -264,6 +416,7 @@ export const handlers = [
     authed(async ({ request }) => {
       const form = await request.formData();
       const file = form.get('file');
+      const accountId = form.get('accountId');
       if (!(file instanceof File)) return apiError(400, 'UNSUPPORTED_MEDIA', 'Falta el archivo.');
       const kind = kindFromMime(file.type);
       if (!kind || !['image/jpeg', 'video/mp4', 'video/quicktime'].includes(file.type))
@@ -277,7 +430,7 @@ export const handlers = [
       }
       const media: Media = {
         id: nextId('med'),
-        accountId: null,
+        accountId: typeof accountId === 'string' && accountId ? accountId : null,
         kind,
         mimeType: file.type,
         sizeBytes: file.size,
@@ -382,8 +535,18 @@ export const handlers = [
     authed(async ({ request }) => {
       const body = (await request.json()) as PostInput;
       const details = validatePost(body);
-      if (!findAccount(body.accountId)) details.push({ field: 'accountId', message: 'La cuenta no existe.' });
+      const owner = findAccount(body.accountId);
+      if (!owner) details.push({ field: 'accountId', message: 'La cuenta no existe.' });
+      body.mediaIds.forEach((id, i) => {
+        const m = db.media.find((x) => x.id === id);
+        if (m?.accountId && m.accountId !== body.accountId)
+          details.push({ field: `mediaIds.${i}`, message: 'El medio pertenece a otra cuenta' });
+      });
       if (details.length) return apiError(422, 'VALIDATION_ERROR', 'Revisa los campos marcados.', details);
+      if (owner && body.action !== 'draft' && (owner.status === 'error' || owner.status === 'unverified'))
+        return apiError(422, 'ACCOUNT_NOT_READY', 'La cuenta no está lista: pulsa «Probar conexión» en Cuentas.', [
+          { field: 'accountId', message: 'La cuenta no está lista' },
+        ]);
       const post: Post = {
         id: nextId('post'),
         accountId: body.accountId,
@@ -436,6 +599,22 @@ export const handlers = [
       post.updatedAt = now();
       simulatePublish(post);
       return HttpResponse.json({ post }, { status: 202 });
+    }),
+  ),
+  http.post(
+    '/api/posts/:id/delete-on-instagram',
+    authed(async ({ request, params }) => {
+      const post = findPost(params.id as string);
+      if (!post) return apiError(404, 'NOT_FOUND', 'Publicación no encontrada.');
+      const body = (await request.json().catch(() => ({}))) as { confirm?: unknown };
+      if (body.confirm !== 'BORRAR') return apiError(422, 'CONFIRMATION_REQUIRED', 'Falta la confirmación BORRAR.');
+      if (post.status !== 'published' || !post.igMediaId)
+        return apiError(409, 'POST_NOT_PUBLISHED', 'Solo se pueden borrar de Instagram las publicaciones ya publicadas.');
+      const denied = deleteDenied(post.accountId);
+      if (denied) return denied;
+      db.instagramMedia = db.instagramMedia.filter((m) => !(m.accountId === post.accountId && m.igMediaId === post.igMediaId));
+      const postIds = markPostsDeleted(post.accountId, post.igMediaId);
+      return HttpResponse.json({ post, deleted: true, igMediaId: post.igMediaId, via: 'DELETE', alreadyGone: false, postIds });
     }),
   ),
   http.post(

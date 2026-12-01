@@ -1,5 +1,5 @@
 import type { AppContext } from '../context.js';
-import { describeError, isTransientError } from '../instagram/errors.js';
+import { describeError, isTransientError, pauseKindFor } from '../instagram/errors.js';
 import { mediaPublicUrl } from '../repos/media.js';
 import { parseCollaborators, type PostWithMedia } from '../repos/posts.js';
 import { AccountsService } from '../services/accounts.js';
@@ -14,6 +14,12 @@ export type SchedulerOptions = {
   retryBaseMs?: number;
   /** Intervalo de la tarea de renovación de tokens (24 h por defecto). */
   tokenRefreshIntervalMs?: number;
+  /** Cuentas que pueden publicar a la vez (dentro de cada cuenta, siempre en serie). */
+  maxParallelAccounts?: number;
+  /** Pausa de una cuenta tras un rate limit. */
+  rateLimitPauseMs?: number;
+  /** Pausa de una cuenta con la cuota diaria agotada. */
+  dailyLimitPauseMs?: number;
 };
 
 const DEFAULTS: Required<SchedulerOptions> = {
@@ -21,15 +27,24 @@ const DEFAULTS: Required<SchedulerOptions> = {
   maxRetries: 3,
   retryBaseMs: 60_000,
   tokenRefreshIntervalMs: 24 * 60 * 60 * 1000,
+  maxParallelAccounts: 2,
+  rateLimitPauseMs: 15 * 60_000,
+  dailyLimitPauseMs: 60 * 60_000,
 };
 
 /** Error permanente propio (datos que faltan, etc.): no se reintenta. */
 class PublishPreconditionError extends Error {}
 
+/** La cuota diaria de publicación de la cuenta está agotada (se comprueba antes de publicar). */
+class QuotaExhaustedError extends Error {}
+
 /**
  * Programador de publicaciones.
  * - Cada `intervalMs` toma de forma atómica las publicaciones `scheduled` vencidas,
  *   las pasa a `publishing`, publica y las marca `published` o `failed`.
+ * - Publica en paralelo ENTRE cuentas (máx. `maxParallelAccounts`) y en serie DENTRO de cada cuenta.
+ * - Rate limit (4, 17, 32, 613) o cuota diaria agotada (9/2207042, o `content_publishing_limit`):
+ *   pausa solo esa cuenta (`paused_until`) y devuelve sus publicaciones a `scheduled` sin contar intento.
  * - Errores transitorios: vuelve a `scheduled` con `next_attempt_at` (backoff exponencial).
  * - Al arrancar recupera las publicaciones atascadas en `publishing`.
  * - Una vez al día renueva tokens próximos a caducar.
@@ -44,12 +59,22 @@ export class Scheduler {
   private tokenTimer: NodeJS.Timeout | null = null;
   private ticking: Promise<number> | null = null;
   private readonly inFlight = new Map<string, Promise<void>>();
+  /** Carril de cada cuenta: cadena de promesas que serializa sus publicaciones. */
+  private readonly lanes = new Map<string, Promise<void>>();
+  private permits = 0;
+  private readonly waiters: (() => void)[] = [];
 
   constructor(
     private readonly ctx: AppContext,
     opts: SchedulerOptions = {},
   ) {
-    this.opts = { ...DEFAULTS, ...opts };
+    this.opts = {
+      ...DEFAULTS,
+      maxParallelAccounts: ctx.config.SCHEDULER_MAX_PARALLEL_ACCOUNTS,
+      rateLimitPauseMs: ctx.config.SCHEDULER_RATE_LIMIT_PAUSE_MIN * 60_000,
+      dailyLimitPauseMs: ctx.config.SCHEDULER_DAILY_LIMIT_PAUSE_MIN * 60_000,
+      ...opts,
+    };
     this.accountsService = new AccountsService(ctx);
     this.syncService = new SyncService(ctx);
   }
@@ -95,13 +120,18 @@ export class Scheduler {
     if (this.ticking) return this.ticking;
     this.ticking = (async () => {
       let processed = 0;
-      try {
+      // Cada trabajador toma la siguiente publicación vencida de una cuenta que no esté ocupada ni en pausa.
+      const worker = async () => {
         for (;;) {
-          const post = this.ctx.posts.claimNextDue(this.ctx.now().toISOString());
-          if (!post) break;
+          const post = this.ctx.posts.claimNextDue(this.ctx.now().toISOString(), [...this.lanes.keys()]);
+          if (!post) return;
           processed += 1;
           await this.run(post);
         }
+      };
+      try {
+        this.ctx.accounts.clearExpiredPauses(this.ctx.now().toISOString());
+        await Promise.all(Array.from({ length: Math.max(1, this.opts.maxParallelAccounts) }, worker));
       } catch (err) {
         this.ctx.logger.error({ err }, 'Error en el bucle del programador');
       }
@@ -126,9 +156,43 @@ export class Scheduler {
     // Solo se publica lo que está realmente reclamado (`publishing`) en la BD.
     const fresh = this.ctx.posts.get(post.id);
     if (!fresh || fresh.status !== 'publishing') return Promise.resolve();
-    const p = this.publishClaimed(fresh).finally(() => this.inFlight.delete(post.id));
+    const accountId = fresh.account_id;
+    // En serie dentro de la cuenta (carril) y con tope global de publicaciones simultáneas.
+    const previous = this.lanes.get(accountId) ?? Promise.resolve();
+    const p = previous
+      .then(async () => {
+        await this.acquire();
+        try {
+          await this.publishClaimed(fresh);
+        } finally {
+          this.release();
+        }
+      })
+      .finally(() => this.inFlight.delete(post.id));
     this.inFlight.set(post.id, p);
+    const tail = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.lanes.set(accountId, tail);
+    void tail.then(() => {
+      if (this.lanes.get(accountId) === tail) this.lanes.delete(accountId);
+    });
     return p;
+  }
+
+  private async acquire(): Promise<void> {
+    if (this.permits < Math.max(1, this.opts.maxParallelAccounts)) {
+      this.permits += 1;
+      return;
+    }
+    await new Promise<void>((resolve) => this.waiters.push(resolve));
+  }
+
+  private release(): void {
+    const next = this.waiters.shift();
+    if (next) next();
+    else this.permits -= 1;
   }
 
   /** Publica una publicación ya reclamada (estado `publishing`). Nunca lanza. */
@@ -138,12 +202,32 @@ export class Scheduler {
       const account = this.ctx.accounts.get(post.account_id);
       if (!account) throw new PublishPreconditionError('La cuenta ya no existe');
       if (!account.access_token_enc) throw new PublishPreconditionError('La cuenta no tiene token de acceso');
+      const nowIso = this.ctx.now().toISOString();
+      if (account.paused_until && account.paused_until > nowIso) {
+        // Cuenta en pausa (p. ej. publicar ya / reintentar durante un rate limit): se aplaza.
+        this.requeueForPause(post, account.id, account.paused_until, account.pause_reason ?? 'Cuenta en pausa');
+        return;
+      }
       const media = this.ctx.media.getMany(post.media_ids);
       if (media.length === 0 || media.length !== post.media_ids.length) {
         throw new PublishPreconditionError('Falta alguno de los medios de la publicación');
       }
       const token = this.ctx.box.decrypt(account.access_token_enc);
       const client = this.ctx.igClient(account.api_mode);
+
+      // Cuota diaria: si ya está agotada no se intenta (se pausa la cuenta). Un fallo al consultarla
+      // no impide publicar; si es un rate limit, también pausa.
+      try {
+        const quota = await client.getPublishingLimit(account.ig_user_id, token);
+        if (quota.quotaUsage >= quota.quotaTotal) {
+          throw new QuotaExhaustedError(
+            `Cuota diaria de publicación agotada (${quota.quotaUsage} de ${quota.quotaTotal} en 24 h)`,
+          );
+        }
+      } catch (err) {
+        if (err instanceof QuotaExhaustedError || pauseKindFor(err)) throw err;
+        log.debug({ err: describeError(err) }, 'No se pudo consultar la cuota de publicación; se continúa');
+      }
 
       log.info('Publicando en Instagram');
       const result = await client.publish(
@@ -183,10 +267,38 @@ export class Scheduler {
     }
   }
 
+  /** Pausa solo esta cuenta y devuelve la publicación a `scheduled` (no cuenta como intento). */
+  private pauseAccount(post: PostWithMedia, kind: 'rate_limit' | 'daily_limit', reason: string): void {
+    const ms = kind === 'daily_limit' ? this.opts.dailyLimitPauseMs : this.opts.rateLimitPauseMs;
+    const account = this.ctx.accounts.get(post.account_id);
+    let until = new Date(this.ctx.now().getTime() + ms).toISOString();
+    if (account?.paused_until && account.paused_until > until) until = account.paused_until;
+    this.ctx.accounts.update(post.account_id, { paused_until: until, pause_reason: reason });
+    this.ctx.logger.warn({ accountId: post.account_id, kind, pausedUntil: until }, 'Cuenta en pausa');
+    this.requeueForPause(post, post.account_id, until, reason);
+  }
+
+  private requeueForPause(post: PostWithMedia, accountId: string, until: string, reason: string): void {
+    this.ctx.posts.transition(post.id, ['publishing'], {
+      status: 'scheduled',
+      next_attempt_at: until,
+      last_error: `${reason}. Cuenta en pausa hasta ${until}; se reintentará automáticamente`,
+      ig_container_id: null,
+      locked_at: null,
+    });
+    this.ctx.logger.info({ postId: post.id, accountId, until }, 'Publicación aplazada por pausa de la cuenta');
+  }
+
   private handleFailure(post: PostWithMedia, err: unknown): void {
     const attempts = post.attempts + 1;
     const message = describeError(err);
     this.accountsService.markAuthErrorIfNeeded(post.account_id, err);
+
+    const kind = err instanceof QuotaExhaustedError ? 'daily_limit' : pauseKindFor(err);
+    if (kind) {
+      this.pauseAccount(post, kind, message);
+      return;
+    }
 
     if (isTransientError(err) && attempts <= this.opts.maxRetries) {
       const delay = this.opts.retryBaseMs * 2 ** (attempts - 1);

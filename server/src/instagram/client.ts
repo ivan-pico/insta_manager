@@ -3,6 +3,7 @@ import {
   InstagramContainerError,
   InstagramNetworkError,
   InstagramTimeoutError,
+  InstagramUnsupportedError,
   type GraphErrorBody,
 } from './errors.js';
 
@@ -109,6 +110,34 @@ export const MEDIA_FIELDS =
 export const MEDIA_FIELDS_BASIC =
   'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,children{id,media_type,media_url,thumbnail_url}';
 
+export type InstagramComment = {
+  id: string;
+  text: string;
+  username: string | null;
+  timestamp: string | null;
+  likeCount: number | null;
+  /** Oculto por el dueño de la cuenta (la API puede no devolver el campo: entonces false). */
+  hidden: boolean;
+  replies: InstagramComment[];
+};
+
+export type ListCommentsResult = {
+  comments: InstagramComment[];
+  /** Cursor para la página siguiente; null si no hay más. */
+  nextAfter: string | null;
+};
+
+/** Campos pedidos a `GET /{ig-media-id}/comments`. */
+export const COMMENT_FIELDS =
+  'id,text,username,timestamp,like_count,hidden,replies{id,text,username,timestamp,like_count,hidden}';
+/** Conjunto conservador si la API rechaza algún campo (error 100) en el modo de la cuenta. */
+export const COMMENT_FIELDS_BASIC = 'id,text,username,timestamp,replies{id,text,username,timestamp}';
+
+export type DeleteResult = {
+  /** Método HTTP con el que Meta aceptó el borrado (DELETE; POST + method=delete si el primero no se admite). */
+  method: 'DELETE' | 'POST';
+};
+
 type ContainerStatus = 'EXPIRED' | 'ERROR' | 'FINISHED' | 'IN_PROGRESS' | 'PUBLISHED' | string;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -145,7 +174,7 @@ export class InstagramClient {
   // ---------------------------------------------------------------- HTTP
 
   private async request<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     pathname: string,
     params: Record<string, string | number | boolean | null | undefined>,
     accessToken: string,
@@ -159,7 +188,7 @@ export class InstagramClient {
 
     let url = `${baseUrl}${pathname}`;
     const init: RequestInit = { method, signal: AbortSignal.timeout(this.requestTimeoutMs) };
-    if (method === 'GET') {
+    if (method === 'GET' || method === 'DELETE') {
       url += `?${search.toString()}`;
     } else {
       init.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
@@ -343,6 +372,120 @@ export class InstagramClient {
       }));
     const after = raw.paging?.cursors?.after;
     return { items, nextAfter: raw.paging?.next && after ? after : null };
+  }
+
+  // ---------------------------------------------------------------- Borrado y comentarios
+
+  /** Borra un nodo (medio o comentario): DELETE y, si el método no se admite, POST con method=delete. */
+  private async deleteNode(id: string, accessToken: string): Promise<DeleteResult> {
+    const path = `/${encodeURIComponent(id)}`;
+    const check = (raw: { success?: boolean }) => {
+      if (raw.success !== true) {
+        throw new InstagramApiError(502, { message: 'La API no confirmó el borrado (success distinto de true)' });
+      }
+    };
+    try {
+      check(await this.request<{ success?: boolean }>('DELETE', path, {}, accessToken));
+      return { method: 'DELETE' };
+    } catch (err) {
+      if (!(err instanceof InstagramApiError) || !err.isMethodNotSupported) throw err;
+    }
+    check(await this.request<{ success?: boolean }>('POST', path, { method: 'delete' }, accessToken));
+    return { method: 'POST' };
+  }
+
+  /** El borrado de publicaciones solo existe con Facebook Login (graph.facebook.com, instagram_manage_contents). */
+  get canDeleteMedia(): boolean {
+    return this.mode === 'facebook_login';
+  }
+
+  /**
+   * Borra una publicación de Instagram (imagen, vídeo, reel, story o carrusel completo). Irreversible.
+   * No se pueden borrar los hijos de un carrusel ni las publicaciones de anuncio (error -1 / 2207073).
+   */
+  async deleteMedia(mediaId: string, accessToken: string): Promise<DeleteResult> {
+    if (!this.canDeleteMedia) {
+      throw new InstagramUnsupportedError(
+        'Con Instagram Login la API no permite borrar publicaciones; hace falta una cuenta con Facebook Login.',
+      );
+    }
+    return this.deleteNode(mediaId, accessToken);
+  }
+
+  /** Comentarios de una publicación (`GET /{ig-media-id}/comments`), con sus respuestas y paginación por cursor. */
+  async listComments(
+    mediaId: string,
+    accessToken: string,
+    opts: { after?: string | null; limit?: number } = {},
+  ): Promise<ListCommentsResult> {
+    type RawComment = {
+      id?: string;
+      text?: string;
+      username?: string;
+      timestamp?: string;
+      like_count?: number;
+      hidden?: boolean;
+      replies?: { data?: RawComment[] };
+    };
+    type Raw = { data?: RawComment[]; paging?: { cursors?: { after?: string }; next?: string } };
+    const call = (fields: string) =>
+      this.request<Raw>(
+        'GET',
+        `/${encodeURIComponent(mediaId)}/comments`,
+        { fields, limit: opts.limit ?? 25, after: opts.after ?? undefined },
+        accessToken,
+      );
+    let raw: Raw;
+    try {
+      raw = await call(COMMENT_FIELDS);
+    } catch (err) {
+      if (err instanceof InstagramApiError && err.code === 100) raw = await call(COMMENT_FIELDS_BASIC);
+      else throw err;
+    }
+    const convert = (c: RawComment): InstagramComment => ({
+      id: c.id as string,
+      text: typeof c.text === 'string' ? c.text : '',
+      username: typeof c.username === 'string' ? c.username : null,
+      timestamp: typeof c.timestamp === 'string' ? c.timestamp : null,
+      likeCount: typeof c.like_count === 'number' ? c.like_count : null,
+      hidden: c.hidden === true,
+      replies: (c.replies?.data ?? []).filter((r) => typeof r.id === 'string').map(convert),
+    });
+    const after = raw.paging?.cursors?.after;
+    return {
+      comments: (raw.data ?? []).filter((c) => typeof c.id === 'string').map(convert),
+      nextAfter: raw.paging?.next && after ? after : null,
+    };
+  }
+
+  /** Responde a un comentario (`POST /{ig-comment-id}/replies`). Devuelve el id de la respuesta. */
+  async replyToComment(commentId: string, message: string, accessToken: string): Promise<string> {
+    const raw = await this.request<{ id?: string }>(
+      'POST',
+      `/${encodeURIComponent(commentId)}/replies`,
+      { message },
+      accessToken,
+    );
+    if (!raw.id) throw new InstagramApiError(502, { message: 'La API no devolvió el ID de la respuesta' });
+    return raw.id;
+  }
+
+  /** Oculta (`hidden: true`) o vuelve a mostrar un comentario (`POST /{ig-comment-id}?hide=`). */
+  async hideComment(commentId: string, hidden: boolean, accessToken: string): Promise<void> {
+    const raw = await this.request<{ success?: boolean }>(
+      'POST',
+      `/${encodeURIComponent(commentId)}`,
+      { hide: hidden },
+      accessToken,
+    );
+    if (raw.success !== true) {
+      throw new InstagramApiError(502, { message: 'La API no confirmó el cambio de visibilidad del comentario' });
+    }
+  }
+
+  /** Borra un comentario (`DELETE /{ig-comment-id}`; con el mismo reintento por POST que `deleteMedia`). */
+  async deleteComment(commentId: string, accessToken: string): Promise<DeleteResult> {
+    return this.deleteNode(commentId, accessToken);
   }
 
   // ---------------------------------------------------------------- Publicación

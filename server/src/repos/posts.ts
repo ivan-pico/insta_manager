@@ -34,6 +34,7 @@ export type PostRow = {
   ig_media_id: string | null;
   permalink: string | null;
   published_at: string | null;
+  deleted_on_instagram_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -58,6 +59,8 @@ export type PostDto = {
   igMediaId: string | null;
   permalink: string | null;
   publishedAt: string | null;
+  /** Si no es null, la publicación se borró de Instagram desde la app (el estado sigue siendo `published`). */
+  deletedOnInstagramAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -84,6 +87,7 @@ export function toPostDto(row: PostWithMedia): PostDto {
     igMediaId: row.ig_media_id,
     permalink: row.permalink,
     publishedAt: row.published_at,
+    deletedOnInstagramAt: row.deleted_on_instagram_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -138,6 +142,7 @@ type Patchable = Partial<
     | 'ig_media_id'
     | 'permalink'
     | 'published_at'
+    | 'deleted_on_instagram_at'
     | 'type'
   > & { share_to_feed: number }
 >;
@@ -159,6 +164,7 @@ const PATCHABLE: (keyof Patchable)[] = [
   'ig_media_id',
   'permalink',
   'published_at',
+  'deleted_on_instagram_at',
   'type',
   'share_to_feed',
 ];
@@ -290,7 +296,14 @@ export class PostsRepo {
    * La subconsulta y el UPDATE van en una sola sentencia: dos llamadas concurrentes
    * nunca pueden reclamar la misma fila.
    */
-  claimNextDue(now: string): PostWithMedia | undefined {
+  claimNextDue(now: string, excludeAccountIds: string[] = []): PostWithMedia | undefined {
+    // Nunca se reclaman publicaciones de cuentas excluidas (ocupadas) ni de cuentas en pausa.
+    const params: Record<string, string> = { now };
+    const excluded = excludeAccountIds.map((id, i) => {
+      params[`ex${i}`] = id;
+      return `@ex${i}`;
+    });
+    const exclusion = excluded.length ? `AND account_id NOT IN (${excluded.join(', ')})` : '';
     const row = this.db
       .prepare(
         `UPDATE posts
@@ -300,12 +313,14 @@ export class PostsRepo {
            WHERE status = 'scheduled'
              AND (scheduled_at IS NULL OR scheduled_at <= @now)
              AND (next_attempt_at IS NULL OR next_attempt_at <= @now)
+             AND account_id NOT IN (SELECT id FROM accounts WHERE paused_until IS NOT NULL AND paused_until > @now)
+             ${exclusion}
            ORDER BY COALESCE(next_attempt_at, scheduled_at, created_at) ASC
            LIMIT 1
          ) AND status = 'scheduled'
          RETURNING *`,
       )
-      .get({ now }) as PostRow | undefined;
+      .get(params) as PostRow | undefined;
     return this.withMedia(row);
   }
 
@@ -313,6 +328,43 @@ export class PostsRepo {
     return (this.db.prepare('SELECT * FROM posts WHERE status = ?').all(status) as PostRow[]).map(
       (r) => this.withMedia(r)!,
     );
+  }
+
+  /** Publicaciones de la app enlazadas con un medio de Instagram (misma cuenta e ig_media_id). */
+  listByIgMedia(accountId: string, igMediaId: string): PostWithMedia[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM posts WHERE account_id = ? AND ig_media_id = ?')
+        .all(accountId, igMediaId) as PostRow[]
+    ).map((r) => this.withMedia(r)!);
+  }
+
+  /** Marca como borradas de Instagram las publicaciones enlazadas (siguen `published`: se conserva el historial). */
+  markDeletedOnInstagram(accountId: string, igMediaId: string, at: string): string[] {
+    const ids = (
+      this.db
+        .prepare('SELECT id FROM posts WHERE account_id = ? AND ig_media_id = ? AND deleted_on_instagram_at IS NULL')
+        .all(accountId, igMediaId) as { id: string }[]
+    ).map((r) => r.id);
+    this.db
+      .prepare(
+        'UPDATE posts SET deleted_on_instagram_at = ?, updated_at = ? WHERE account_id = ? AND ig_media_id = ? AND deleted_on_instagram_at IS NULL',
+      )
+      .run(at, at, accountId, igMediaId);
+    return ids;
+  }
+
+  /** Resumen de las publicaciones de una cuenta (para avisar antes de borrarla). */
+  usageByAccount(accountId: string): { total: number; pending: number; published: number } {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN status IN ('draft', 'scheduled', 'publishing', 'failed') THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published
+           FROM posts WHERE account_id = ?`,
+      )
+      .get(accountId) as { total: number; pending: number; published: number };
+    return row;
   }
 
   delete(id: string): boolean {

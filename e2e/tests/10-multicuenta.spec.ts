@@ -166,7 +166,8 @@ test.describe('Multicuenta', () => {
 
   test('MC-02 un fallo en una cuenta (token caducado) no afecta a la publicación de la otra', async ({ page, request }) => {
     const good = await createAccount(request, { apiMode: 'instagram_login' });
-    const bad = await createAccount(request, { apiMode: 'facebook_login', tokenKind: 'igx', verify: false });
+    // La cuenta se verifica con un token válido; después se sustituye por uno caducado (como si caducara).
+    const bad = await createAccount(request, { apiMode: 'facebook_login' });
     const posts: Record<string, string> = {};
     for (const acc of [bad, good]) {
       const up = await uploadMediaApi(request, files.image, acc.id);
@@ -181,6 +182,8 @@ test.describe('Multicuenta', () => {
       expect(res.status).toBe(201);
       posts[acc.id] = res.body.post.id;
     }
+    const expired = await apiSend(request, 'PATCH', `/api/accounts/${bad.id}`, { accessToken: `igx_${bad.igUserId}_${bad.igUsername}` });
+    expect(expired.status).toBe(200);
     await sim.clock(10 * 60_000);
     await waitForStatus(request, posts[good.id]!, 'published', 30_000);
     const failed = await waitForStatus(request, posts[bad.id]!, 'failed', 30_000);
@@ -223,16 +226,166 @@ test.describe('Multicuenta', () => {
     await expect(page.getByTestId('account-switcher')).not.toHaveValue(drop.id);
   });
 
-  // BUG-MC-1: no se impide dar de alta dos veces el mismo igUserId (hoy el segundo alta se acepta).
-  test.fail('BUG-MC-1 dar de alta dos veces la misma cuenta de Instagram debería rechazarse', async ({ request }) => {
+  // BUG-MC-1: un igUserId solo puede darse de alta una vez (409 ACCOUNT_DUPLICATE), por API y desde la interfaz.
+  test('BUG-MC-1 dar de alta dos veces la misma cuenta de Instagram se rechaza', async ({ page, request }) => {
     const first = await createAccount(request, { apiMode: 'instagram_login', verify: false });
-    const dup = await apiSend(request, 'POST', '/api/accounts', {
+    const dup = await apiSend<{ error: { code: string } }>(request, 'POST', '/api/accounts', {
       label: `Duplicada ${uniqueId()}`,
       igUserId: first.igUserId,
       appId: '1',
       accessToken: first.token,
       apiMode: 'instagram_login',
     });
-    expect([409, 422]).toContain(dup.status);
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.code).toBe('ACCOUNT_DUPLICATE');
+
+    // Desde la interfaz el error sale en el formulario.
+    await page.goto('/cuentas');
+    await page.getByTestId('account-add').click();
+    await page.getByTestId('account-label').fill('Otra vez la misma');
+    await page.getByTestId('account-apiMode').selectOption('instagram_login');
+    await page.getByTestId('account-igUserId').fill(first.igUserId);
+    await page.getByTestId('account-appId').fill('555000111');
+    await page.getByTestId('account-appSecret').fill('secreto');
+    await page.getByTestId('account-accessToken').fill(first.token);
+    await page.getByTestId('account-save').click();
+    await expect(page.getByTestId('account-form-error')).toContainText('Ya existe una cuenta con ese ID');
+  });
+
+  test('BUG-MC-2 los medios subidos desde la web llevan la cuenta y otra cuenta no puede usarlos', async ({ page, request }) => {
+    const A = await createAccount(request);
+    const B = await createAccount(request);
+    await useAccount(page, A.id);
+    await page.goto('/publicaciones/nueva');
+    await attach(page, files.image);
+    await page.getByTestId('editor-caption').fill('medio de A');
+    await page.getByTestId('editor-save-draft').click();
+    await expect(page).toHaveURL(/\/publicaciones$/);
+    const postId = await lastPostId(request, A.id);
+    const post = (await (await request.get(`/api/posts/${postId}`)).json()) as { media: { id: string; accountId: string }[] };
+    expect(post.media[0]!.accountId).toBe(A.id);
+    const res = await apiSend<{ error: { details: { message: string }[] } }>(request, 'POST', '/api/posts', {
+      accountId: B.id,
+      type: 'image',
+      caption: 'robo',
+      mediaIds: [post.media[0]!.id],
+      action: 'draft',
+    });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(res.body.error.details)).toContain('otra cuenta');
+  });
+
+  test('BUG-MC-4 borrar una cuenta avisa de lo que se pierde y borra también sus medios', async ({ page, request }) => {
+    const drop = await createAccount(request, { label: `Con datos ${uniqueId()}` });
+    const up = await uploadMediaApi(request, files.image, drop.id);
+    const res = await apiSend<{ post: { id: string } }>(request, 'POST', '/api/posts', {
+      accountId: drop.id,
+      type: 'image',
+      caption: 'pendiente',
+      mediaIds: [up.body.media.id],
+      scheduledAt: inMinutes(30).toISOString(),
+      action: 'schedule',
+    });
+    expect(res.status).toBe(201);
+    const usage = await (await request.get(`/api/accounts/${drop.id}/usage`)).json();
+    expect(usage).toMatchObject({ pendingPosts: 1, mediaCount: 1 });
+
+    await page.goto('/cuentas');
+    await page.getByTestId(`account-delete-${drop.id}`).click();
+    await expect(page.getByTestId(`account-usage-pending-${drop.id}`)).toContainText('1 publicación pendiente');
+    await expect(page.getByTestId(`account-usage-media-${drop.id}`)).toContainText('1 medio');
+    await page.getByTestId('confirm-accept').click();
+    await expect(page.getByTestId(`account-card-${drop.id}`)).toHaveCount(0);
+    expect((await request.get(`/api/media/${up.body.media.id}`)).status()).toBe(404);
+  });
+
+  test('«Todas las cuentas» muestra el nombre de la cuenta en Publicaciones, Calendario y Panel', async ({ page, request }) => {
+    const A = await createAccount(request);
+    const B = await createAccount(request);
+    const ids: Record<string, string> = {};
+    for (const [acc, file] of [[A, files.image], [B, files.image2]] as const) {
+      const up = await uploadMediaApi(request, file, acc.id);
+      const res = await apiSend<{ post: { id: string } }>(request, 'POST', '/api/posts', {
+        accountId: acc.id,
+        type: 'image',
+        caption: `todas ${acc.igUsername}`,
+        mediaIds: [up.body.media.id],
+        scheduledAt: inMinutes(60).toISOString(),
+        action: 'schedule',
+      });
+      ids[acc.id] = res.body.post.id;
+    }
+    await useAccount(page, 'all');
+    await page.goto('/publicaciones');
+    await expect(page.getByTestId('account-switcher')).toHaveValue('all');
+    for (const acc of [A, B]) {
+      await expect(page.getByTestId(`post-account-${ids[acc.id]}`)).toContainText(`@${acc.username ?? acc.igUsername}`);
+    }
+    await page.goto('/calendario');
+    for (const acc of [A, B]) {
+      await expect(page.getByTestId(`calendar-account-${ids[acc.id]}`)).toBeVisible();
+    }
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Todas las cuentas');
+    for (const acc of [A, B]) {
+      await expect(page.getByTestId('dashboard-upcoming').getByTestId(`account-tag-${ids[acc.id]}`)).toBeVisible();
+    }
+  });
+
+  test('ACCOUNT_NOT_READY: no se programa ni publica en una cuenta sin verificar o en error; el editor avisa', async ({ page, request }) => {
+    const unverified = await createAccount(request, { verify: false });
+    const up = await uploadMediaApi(request, files.image, unverified.id);
+    const res = await apiSend<{ error: { code: string } }>(request, 'POST', '/api/posts', {
+      accountId: unverified.id,
+      type: 'image',
+      caption: 'no debe salir',
+      mediaIds: [up.body.media.id],
+      scheduledAt: inMinutes(30).toISOString(),
+      action: 'schedule',
+    });
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('ACCOUNT_NOT_READY');
+    await useAccount(page, unverified.id);
+    await page.goto('/publicaciones/nueva');
+    await expect(page.getByTestId('editor-account-not-ready')).toContainText('aún no está verificada');
+    await expect(page.getByTestId('editor-schedule')).toBeDisabled();
+    await expect(page.getByTestId('editor-publish-now')).toBeDisabled();
+    await expect(page.getByTestId('editor-save-draft')).toBeEnabled();
+  });
+
+  test('un rate limit pausa solo esa cuenta: su publicación se reprograma y la otra publica', async ({ page, request }) => {
+    const limited = await createAccount(request);
+    const other = await createAccount(request);
+    const posts: Record<string, string> = {};
+    for (const acc of [limited, other]) {
+      const up = await uploadMediaApi(request, files.image, acc.id);
+      const res = await apiSend<{ post: { id: string } }>(request, 'POST', '/api/posts', {
+        accountId: acc.id,
+        type: 'image',
+        caption: `pausa ${acc.igUsername}`,
+        mediaIds: [up.body.media.id],
+        scheduledAt: inMinutes(5).toISOString(),
+        action: 'schedule',
+      });
+      posts[acc.id] = res.body.post.id;
+    }
+    await sim.rules({
+      op: 'create_container',
+      match: { caption: `pausa ${limited.igUsername}` },
+      times: -1,
+      http: 400,
+      error: { message: 'Application request limit reached', code: 4 },
+    });
+    await sim.clock(10 * 60_000);
+    await waitForStatus(request, posts[other.id]!, 'published', 30_000);
+    await expect
+      .poll(async () => ((await (await request.get(`/api/accounts/${limited.id}`)).json()) as { account: { pausedUntil: string | null } }).account.pausedUntil, { timeout: 30_000 })
+      .not.toBeNull();
+    const post = await waitForStatus(request, posts[limited.id]!, 'scheduled', 30_000);
+    expect(post.attempts).toBe(0);
+    expect(post.lastError).toContain('en pausa');
+    await useAccount(page, limited.id);
+    await page.goto('/cuentas');
+    await expect(page.getByTestId(`account-paused-${limited.id}`)).toBeVisible();
   });
 });

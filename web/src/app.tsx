@@ -12,6 +12,7 @@ import { AccountsPage } from './pages/AccountsPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EditorPage } from './pages/EditorPage';
+import { InstagramPostPage } from './pages/InstagramPostPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PostsPage } from './pages/PostsPage';
@@ -31,6 +32,7 @@ export const routes: RouteObject[] = [
       { path: 'publicaciones', element: <PostsPage /> },
       { path: 'publicaciones/nueva', element: <EditorPage /> },
       { path: 'publicaciones/:id', element: <EditorPage /> },
+      { path: 'instagram/:id', element: <InstagramPostPage /> },
       { path: 'calendario', element: <CalendarPage /> },
       { path: 'cuentas', element: <AccountsPage /> },
       { path: 'ajustes', element: <SettingsPage /> },

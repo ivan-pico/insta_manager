@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
-import { ActiveAccountProvider, useActiveAccount } from '../account/ActiveAccount';
+import { ALL_ACCOUNTS, ActiveAccountProvider, useActiveAccount } from '../account/ActiveAccount';
 import { useMe, useStorage } from '../api/hooks';
 import styles from './Layout.module.css';
 
@@ -14,7 +14,7 @@ const NAV = [
 ];
 
 function AccountSwitcher() {
-  const { accounts, activeAccountId, setActiveAccountId, isLoading } = useActiveAccount();
+  const { accounts, activeAccountId, isAll, setActiveAccountId, isLoading } = useActiveAccount();
   if (isLoading) return <span className="muted small">Cargando cuentas…</span>;
   if (accounts.length === 0)
     return (
@@ -30,10 +30,15 @@ function AccountSwitcher() {
       <select
         id="active-account"
         className="select"
-        value={activeAccountId ?? ''}
+        value={isAll ? ALL_ACCOUNTS : (activeAccountId ?? '')}
         onChange={(e) => setActiveAccountId(e.target.value)}
         data-testid="account-switcher"
       >
+        {accounts.length > 1 && (
+          <option value={ALL_ACCOUNTS} data-testid="account-switcher-all">
+            Todas las cuentas
+          </option>
+        )}
         {accounts.map((a) => (
           <option key={a.id} value={a.id}>
             {a.username ? `@${a.username}` : a.label}

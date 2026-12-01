@@ -25,10 +25,12 @@ const keyOf = (d: Date) => format(d, 'yyyy-MM-dd');
 function PostChip({
   post,
   timezone,
+  accountLabel,
   onDragStart,
 }: {
   post: Post;
   timezone: string;
+  accountLabel?: string;
   onDragStart: (post: Post, e: DragEvent) => void;
 }) {
   const date = postDate(post);
@@ -45,17 +47,23 @@ function PostChip({
     >
       <span className={styles.chipTime}>{date ? formatInTz(date, timezone, 'HH:mm') : ''}</span>{' '}
       <span className="sr-only">{POST_STATUS_LABEL[post.status]}: </span>
+      {accountLabel !== undefined && (
+        <strong data-testid={`calendar-account-${post.id}`}>{accountLabel} · </strong>
+      )}
       {captionPreview(post.caption, 40)}
     </Link>
   );
 }
 
-function InstagramChip({ post, timezone }: { post: InstagramPost; timezone: string }) {
+function InstagramChip({ post, timezone, accountLabel }: { post: InstagramPost; timezone: string; accountLabel?: string }) {
   const content = (
     <>
       <span className={styles.chipTime}>{post.publishedAt ? formatInTz(post.publishedAt, timezone, 'HH:mm') : ''}</span>{' '}
       <span className="sr-only">Publicada en Instagram: </span>
       <span aria-hidden="true">IG · </span>
+      {accountLabel !== undefined && (
+        <strong data-testid={`calendar-account-${post.id}`}>{accountLabel} · </strong>
+      )}
       {captionPreview(post.caption, 40)}
     </>
   );
@@ -75,7 +83,7 @@ function InstagramChip({ post, timezone }: { post: InstagramPost; timezone: stri
 }
 
 export function CalendarPage() {
-  const { activeAccountId, timezone, accounts, isLoading } = useActiveAccount();
+  const { viewAccountId, isAll, timezone, accountName, accounts, isLoading } = useActiveAccount();
   const toast = useToast();
   const navigate = useNavigate();
   const reschedule = useReschedulePost();
@@ -98,16 +106,16 @@ export function CalendarPage() {
   const lastDay = days[days.length - 1] as string;
   const posts = usePosts(
     {
-      accountId: activeAccountId ?? undefined,
+      accountId: viewAccountId,
       from: startOfDayUtc(firstDay, timezone),
       to: endOfDayUtc(lastDay, timezone),
     },
-    Boolean(activeAccountId),
+    accounts.length > 0,
   );
 
   const igPosts = useInstagramPosts(
-    { accountId: activeAccountId ?? undefined, from: startOfDayUtc(firstDay, timezone), to: endOfDayUtc(lastDay, timezone) },
-    Boolean(activeAccountId),
+    { accountId: viewAccountId, from: startOfDayUtc(firstDay, timezone), to: endOfDayUtc(lastDay, timezone) },
+    accounts.length > 0,
   );
 
   const byDay = useMemo(() => {
@@ -289,9 +297,15 @@ export function CalendarPage() {
               <div className={styles.chips}>
                 {list.map((p) =>
                   p.source === 'instagram' ? (
-                    <InstagramChip key={p.id} post={p} timezone={timezone} />
+                    <InstagramChip key={p.id} post={p} timezone={timezone} accountLabel={isAll ? accountName(p.accountId) : undefined} />
                   ) : (
-                    <PostChip key={p.id} post={p} timezone={timezone} onDragStart={onDragStart} />
+                    <PostChip
+                      key={p.id}
+                      post={p}
+                      timezone={timezone}
+                      accountLabel={isAll ? accountName(p.accountId) : undefined}
+                      onDragStart={onDragStart}
+                    />
                   ),
                 )}
               </div>

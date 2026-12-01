@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.3.0 — sin tag todavía
+
+Multicuenta sin los fallos de v0.1.1 (BUG-MC-1 a 4) y borrado de publicaciones y comentarios de Instagram.
+
+### Corregido (docs/MULTICUENTA.md)
+- **BUG-MC-1** — `igUserId` único: migración `004` con índice `UNIQUE` (si ya hay duplicados no falla: avisa en el log y no lo crea hasta que se corrijan) y `409 ACCOUNT_DUPLICATE` en `POST` y `PATCH /api/accounts`; la web muestra el error en el formulario.
+- **BUG-MC-2** — la web sube los medios con `accountId` (la cuenta elegida en el editor; al cambiar de cuenta se quitan los archivos de la anterior). El servidor rechaza usar un medio de otra cuenta y asigna los medios sin dueño a la cuenta de la primera publicación que los use.
+- **BUG-MC-3** — el programador publica en paralelo entre cuentas y en serie dentro de cada una (`SCHEDULER_MAX_PARALLEL_ACCOUNTS`, por defecto 2). Un rate limit (4, 17, 32, 613) o el límite diario (9 / 2207042) pausa solo esa cuenta (`pausedUntil`) y reprograma sus publicaciones en vez de marcarlas como fallidas. Antes de publicar se consulta `content_publishing_limit`.
+- **BUG-MC-4** — `GET /api/accounts/:id/usage` y aviso en la web de cuántas publicaciones pendientes y medios se borrarán; al borrar una cuenta se borran también sus medios (filas y archivos).
+- Limitaciones: opción «Todas las cuentas» en el selector (Publicaciones, Calendario y Panel muestran la cuenta de cada elemento); `422 ACCOUNT_NOT_READY` al programar o publicar en cuentas `error` o `unverified`, con aviso en el editor.
+- `ConfirmDialog` ya no devuelve el foco al botón «Cancelar» en cada render (impedía escribir en campos dentro del diálogo).
+
+### Añadido
+- Migración `005`: `accounts.paused_until` / `pause_reason` y `posts.deleted_on_instagram_at`.
+- **Borrar de Instagram** (solo `facebook_login`, permiso `instagram_manage_contents`): `DELETE /api/instagram-media/:id` y `POST /api/posts/:id/delete-on-instagram`, ambos con `{ "confirm": "BORRAR" }`. El cliente usa `DELETE` y reintenta con `POST` + `method=delete` si la API no admite el método. Errores traducidos: permiso (10/200), elemento no borrable (-1 / 2207073), `instagram_login` no soportado. El post de la app no cambia de estado: se marca con `deletedOnInstagramAt`.
+- **Comentarios** (ambos modos): listar con paginación y respuestas, responder, ocultar/mostrar y borrar, bajo `/api/instagram-media/:id/comments` y `/api/posts/:id/comments`. `GET /api/instagram-media/:id`.
+- Web: botón «Borrar de Instagram» con diálogo de confirmación fuerte (miniatura, fecha, texto, aviso de irreversibilidad y escribir BORRAR), detalle de publicaciones sincronizadas (`/instagram/:id`) y panel de comentarios. `data-testid` documentados en `web/TESTIDS.md`.
+- Variables nuevas: `SCHEDULER_MAX_PARALLEL_ACCOUNTS`, `SCHEDULER_RATE_LIMIT_PAUSE_MIN`, `SCHEDULER_DAILY_LIMIT_PAUSE_MIN`.
+- Simulador E2E: borrado de medios (hijos de carrusel con error 2207073), comentarios con respuestas, ocultar y borrar.
+- Documentación: permisos extra en `docs/CONFIGURACION_INSTAGRAM.md`, casos QA-M19 a QA-M25 en `docs/QA.md`, bugs marcados como resueltos en `docs/MULTICUENTA.md`.
+
+### Para el dueño (Meta)
+Para borrar publicaciones hay que añadir `instagram_manage_contents` y `pages_read_engagement` (y `instagram_manage_comments` para los comentarios) en la app de Meta y **generar un token nuevo**. Ver `docs/CONFIGURACION_INSTAGRAM.md`.
+
 ## v0.2.0 — 2026-12-01
 
 Sincronización de las publicaciones que ya existen en el perfil de Instagram.

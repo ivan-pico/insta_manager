@@ -29,7 +29,8 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 |---|---|
 | `nav-dashboard`, `nav-new-post`, `nav-calendar`, `nav-posts`, `nav-accounts`, `nav-settings` | Enlaces del menú |
 | `nav-toggle` | Botón del menú en móvil |
-| `account-switcher` | Selector de cuenta activa (`<select>`, valor = id de cuenta) |
+| `account-switcher` | Selector de cuenta activa (`<select>`, valor = id de cuenta, o `all` = «Todas las cuentas») |
+| `account-switcher-all` | Opción «Todas las cuentas» (solo con 2 o más cuentas) |
 | `account-switcher-empty` | Botón «Añadir cuenta» cuando no hay ninguna |
 
 ## Panel
@@ -38,6 +39,8 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `dashboard-upcoming`, `dashboard-published`, `dashboard-errors`, `dashboard-accounts` | Secciones |
 | `post-summary-<id>` | Publicación dentro de una sección |
 | `dashboard-account-<id>` | Fila de estado de una cuenta |
+| `dashboard-paused-<id>` | «En pausa hasta…» de una cuenta pausada por rate limit o cuota |
+| `account-tag-<id de publicación>` | Nombre de la cuenta en un elemento (solo en «Todas las cuentas») |
 | `dashboard-new-post` / `dashboard-add-account` | Accesos rápidos |
 
 ## Cuentas
@@ -55,7 +58,10 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `account-label`, `account-apiMode`, `account-igUserId`, `account-appId`, `account-appSecret`, `account-accessToken`, `account-timezone` | Campos |
 | `help-link-<campo>` | Enlace «¿Dónde encuentro esto?» (`label`, `apiMode`, `igUserId`, `appId`, `appSecret`, `accessToken`, `timezone`) |
 | `account-save` / `account-cancel` | Botones del formulario |
-| `account-form-error` | Error general del formulario |
+| `account-form-error` | Error general del formulario (p. ej. `ACCOUNT_DUPLICATE`) |
+| `account-paused-<id>` | Aviso de cuenta en pausa (rate limit o cuota diaria agotada) |
+| `account-delete-usage-<id>` | Resumen de lo que se borra con la cuenta (dentro de `confirm-dialog`) |
+| `account-usage-pending-<id>` / `account-usage-media-<id>` | Publicaciones pendientes y medios que se borrarán |
 | `error-acc-<campo>` | Error de un campo (p. ej. `error-acc-igUserId`) |
 
 ## Editor de publicación
@@ -64,6 +70,7 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `post-editor-form` | Formulario del editor |
 | `post-readonly` | Vista de solo lectura (publicada, publicando o cancelada) |
 | `editor-account` | Selector de cuenta |
+| `editor-account-not-ready` | Aviso de cuenta `unverified` o `error` (programar y publicar ahora quedan desactivados) |
 | `editor-type-image`, `editor-type-carousel`, `editor-type-reel`, `editor-type-story` | Tipo (radio) |
 | `media-dropzone` | Zona de arrastrar y soltar |
 | `media-input` | `<input type="file">` (para `setInputFiles`) |
@@ -99,6 +106,8 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `calendar-cell-<fecha>` | Celda de un día (destino al soltar) |
 | `calendar-add-<fecha>` | «+» para crear una publicación ese día |
 | `calendar-post-<id>` | Publicación (`data-status`; `draggable="true"` solo si está `scheduled`) |
+| `calendar-ig-<id>` | Publicación sincronizada de Instagram (`data-source="instagram"`) |
+| `calendar-account-<id>` | Nombre de la cuenta en la publicación (solo en «Todas las cuentas») |
 
 ## Lista de publicaciones
 | testid | Elemento |
@@ -113,6 +122,50 @@ Algunos elementos llevan también `data-status` con el estado de la API (`draft`
 | `post-retry-<id>` | Reintentar (failed) |
 | `post-permalink-<id>` | Enlace a Instagram (published) |
 | `post-delete-<id>` | Eliminar (todas salvo `publishing`; abre `confirm-dialog`) |
+| `post-account-<id>` / `ig-account-<id>` | Celda «Cuenta» de una publicación de la app / de Instagram (solo en «Todas las cuentas») |
+| `post-deleted-ig-<id>` | «Borrada de Instagram el …» en una publicación de la app |
+| `ig-row-<id>` | Fila de una publicación sincronizada de Instagram |
+| `ig-detail-link-<id>` | Enlace al detalle de una publicación sincronizada |
+| `ig-permalink-<id>` | «Ver en Instagram» de una publicación sincronizada |
+
+## Borrar de Instagram (v0.3.0)
+El botón solo existe en cuentas `facebook_login` y en publicaciones publicadas (`<id>` = id de la publicación de la app o de la sincronizada).
+
+| testid | Elemento |
+|---|---|
+| `delete-ig-<id>` | Botón «Borrar de Instagram» (lista y detalle) |
+| `delete-ig-dialog` | Diálogo de confirmación fuerte (usa `confirm-accept` / `confirm-cancel`; `confirm-accept` está desactivado hasta escribir `BORRAR`) |
+| `delete-ig-thumb` | Miniatura (puede no existir si el medio no tiene URL) |
+| `delete-ig-date` / `delete-ig-caption` | Fecha de publicación y texto |
+| `delete-ig-warning` | Aviso de que es irreversible |
+| `delete-ig-input` | Campo donde se escribe `BORRAR` (distingue mayúsculas) |
+| `delete-ig-error` | Error devuelto por la API (permiso que falta, carrusel…) |
+| `delete-ig-unsupported` | Nota «con Instagram Login no se puede borrar» (en el detalle) |
+| `post-deleted-on-instagram` | Aviso en el detalle de un post ya borrado de Instagram |
+
+## Detalle de una publicación sincronizada (`/instagram/<id>`)
+| testid | Elemento |
+|---|---|
+| `ig-detail` / `ig-detail-image` / `ig-detail-caption` | Tarjeta, imagen y texto |
+| `ig-detail-permalink` | «Ver en Instagram» |
+
+## Comentarios (v0.3.0)
+Panel en el detalle de una publicación publicada (creada en la app o sincronizada). `<cid>` = id del comentario o de la respuesta.
+
+| testid | Elemento |
+|---|---|
+| `comments-panel` | Panel completo |
+| `comments-list` / `comments-empty` / `comments-error` | Lista, estado vacío y error de carga (p. ej. permiso que falta) |
+| `comments-more` | «Cargar más comentarios» |
+| `comment-<cid>` | Un comentario o respuesta (`data-hidden`) |
+| `comment-user-<cid>` / `comment-text-<cid>` | Autor y texto |
+| `comment-hidden-<cid>` | Etiqueta «Oculto» |
+| `comment-replies-<cid>` | Lista de respuestas de un comentario |
+| `comment-reply-btn-<cid>` | «Responder» (abre el formulario) |
+| `comment-reply-form-<cid>` / `comment-reply-input-<cid>` / `comment-reply-send-<cid>` | Formulario, campo y botón de enviar |
+| `comment-hide-<cid>` | «Ocultar» / «Mostrar» |
+| `comment-delete-<cid>` | «Borrar» (abre `comment-delete-dialog`) |
+| `comment-delete-dialog` | Confirmación de borrado de comentario (usa `confirm-accept` / `confirm-cancel`) |
 
 ## Ajustes
 | testid | Elemento |

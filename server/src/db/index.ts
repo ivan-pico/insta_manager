@@ -19,8 +19,26 @@ export function openDatabase(filePath: string): DB {
   return db;
 }
 
+export type MigrationLogger = { warn: (obj: object, msg: string) => void };
+
+/**
+ * Comprobaciones previas de migraciones delicadas. Si devuelven un texto, la migración NO se aplica
+ * (ni falla el arranque): se avisa en el log y se reintenta en el siguiente arranque.
+ */
+export const MIGRATION_GUARDS: Record<string, (db: DB) => string | null> = {
+  '004_cuentas_ig_user_id_unico': (db) => {
+    const dups = db
+      .prepare('SELECT ig_user_id, COUNT(*) AS n FROM accounts GROUP BY ig_user_id HAVING COUNT(*) > 1')
+      .all() as { ig_user_id: string; n: number }[];
+    return dups.length === 0
+      ? null
+      : `Hay cuentas duplicadas (mismo igUserId: ${dups.map((d) => `${d.ig_user_id} x${d.n}`).join(', ')}). ` +
+          'No se crea el índice único; borra o corrige los duplicados y reinicia.';
+  },
+};
+
 /** Aplica, en orden y dentro de una transacción cada una, las migraciones pendientes. */
-export function runMigrations(db: DB, dir = MIGRATIONS_DIR): string[] {
+export function runMigrations(db: DB, dir = MIGRATIONS_DIR, logger?: MigrationLogger): string[] {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version TEXT PRIMARY KEY,
     applied_at TEXT NOT NULL
@@ -38,6 +56,11 @@ export function runMigrations(db: DB, dir = MIGRATIONS_DIR): string[] {
   for (const file of files) {
     const version = file.replace(/\.sql$/, '');
     if (applied.has(version)) continue;
+    const blocked = MIGRATION_GUARDS[version]?.(db);
+    if (blocked) {
+      (logger ?? console).warn({ migration: version }, `Migración ${version} omitida: ${blocked}`);
+      continue;
+    }
     const sql = readFileSync(path.join(dir, file), 'utf8');
     db.transaction(() => {
       db.exec(sql);

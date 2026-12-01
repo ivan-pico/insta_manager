@@ -1,7 +1,7 @@
 import { differenceInCalendarDays } from 'date-fns';
 import { useState } from 'react';
 import { errorMessage } from '../api/client';
-import { useAccountAction, useAccounts, usePublishingLimit, useSyncMedia } from '../api/hooks';
+import { useAccountAction, useAccountUsage, useAccounts, usePublishingLimit, useSyncMedia } from '../api/hooks';
 import type { Account } from '../api/types';
 import { useToast } from '../components/Toast';
 import {
@@ -13,7 +13,7 @@ import {
   LoadingState,
 } from '../components/ui';
 import { formatInTz } from '../lib/dates';
-import { formatNumber } from '../lib/labels';
+import { formatBytes, formatNumber } from '../lib/labels';
 import { AccountForm } from './accounts/AccountForm';
 import styles from './AccountsPage.module.css';
 
@@ -59,6 +59,37 @@ function Quota({ account }: { account: Account }) {
       </div>
     </div>
   );
+}
+
+/** Qué se borra junto con la cuenta (publicaciones pendientes y medios), consultado al abrir el diálogo. */
+function DeleteUsage({ account, open }: { account: Account; open: boolean }) {
+  const usage = useAccountUsage(account.id, open);
+  if (usage.isPending) return <p className="small muted">Comprobando qué se borrará…</p>;
+  if (usage.isError) return <p className="small muted">No se pudo comprobar qué contiene la cuenta.</p>;
+  const u = usage.data;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return (
+    <div data-testid={`account-delete-usage-${account.id}`}>
+      <p>
+        <strong data-testid={`account-usage-pending-${account.id}`}>
+          {plural(u.pendingPosts, 'publicación pendiente', 'publicaciones pendientes')}
+        </strong>{' '}
+        (borradores, programadas o fallidas) se borrarán sin poder recuperarse
+        {u.publishedPosts > 0 ? `, igual que el historial de ${plural(u.publishedPosts, 'publicación ya publicada', 'publicaciones ya publicadas')}` : ''}.
+      </p>
+      <p>
+        También se borrarán{' '}
+        <strong data-testid={`account-usage-media-${account.id}`}>
+          {plural(u.mediaCount, 'medio', 'medios')} ({formatBytes(u.mediaSizeBytes)})
+        </strong>{' '}
+        subidos para esta cuenta.
+      </p>
+    </div>
+  );
+}
+
+function isPaused(account: Account, now = new Date()): boolean {
+  return Boolean(account.pausedUntil) && new Date(account.pausedUntil as string) > now;
 }
 
 function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void }) {
@@ -118,6 +149,12 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
       {alert && (
         <div className={`alert alert-${alert.kind}`} role="alert" data-testid={`account-alert-${account.id}`}>
           {alert.text}
+        </div>
+      )}
+      {isPaused(account) && (
+        <div className="alert alert-warning" role="status" data-testid={`account-paused-${account.id}`}>
+          Publicación en pausa hasta {formatInTz(account.pausedUntil as string, account.timezone)}
+          {account.pauseReason ? `: ${account.pauseReason}` : ''}. Las publicaciones programadas se reanudarán solas.
         </div>
       )}
       {account.status === 'unverified' && (
@@ -197,6 +234,7 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
         }}
       >
         <p>Se eliminará «{account.label}» de Insta Manager. No afecta a la cuenta de Instagram.</p>
+        <DeleteUsage account={account} open={confirmDelete} />
       </ConfirmDialog>
     </li>
   );

@@ -8,6 +8,8 @@ import { ApiError, errorMessage } from '../api/client';
 import { uploadMedia, type UploadHandle } from '../api/endpoints';
 import { usePost, useSavePost } from '../api/hooks';
 import type { Account, Media, Post, PostAction, PostInput, PostType } from '../api/types';
+import { CommentsPanel } from '../components/CommentsPanel';
+import { DeleteOnInstagramButton, DeleteUnsupportedNote } from '../components/DeleteOnInstagram';
 import { useToast } from '../components/Toast';
 import { ConfirmDialog, EmptyState, ErrorState, Field, LoadingState, PostStatusBadge, describedBy } from '../components/ui';
 import { browserTimezone, DEFAULT_TIMEZONE, formatInTz, utcToZonedInputs, zonedInputsToUtc } from '../lib/dates';
@@ -188,7 +190,7 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
             },
           })),
         );
-        const handle = uploadMedia(file, (progress) => updateItem(item.key, { progress }));
+        const handle = uploadMedia(file, (progress) => updateItem(item.key, { progress }), values.accountId);
         uploads.current.set(item.key, handle);
         handle.promise
           .then((m) =>
@@ -221,6 +223,21 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
       }
       return [...list, ...created];
     });
+  };
+
+  // Los medios pertenecen a la cuenta con la que se subieron: al cambiar de cuenta se quitan los de la anterior.
+  const dropForeignMedia = (accountId: string) => {
+    const foreign = items.filter((it) =>
+      it.status === 'uploading' ? true : Boolean(it.media?.accountId && it.media.accountId !== accountId),
+    );
+    if (foreign.length === 0) return;
+    foreign.forEach((it) => uploads.current.get(it.key)?.abort());
+    setItems((list) => list.filter((it) => !foreign.some((f) => f.key === it.key)));
+    setServerMediaError(
+      foreign.length === 1
+        ? 'Se ha quitado 1 archivo que se subió para otra cuenta. Vuelve a subirlo para la cuenta elegida.'
+        : `Se han quitado ${foreign.length} archivos que se subieron para otra cuenta. Vuelve a subirlos para la cuenta elegida.`,
+    );
   };
 
   const moveItem = (from: number, to: number) => {
@@ -321,6 +338,14 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
 
   const dateError = errors.date?.message ?? liveScheduleError ?? undefined;
   const busy = save.isPending;
+  // El servidor rechaza programar o publicar en cuentas sin verificar o en error (ACCOUNT_NOT_READY).
+  const accountName = account ? (account.username ? `@${account.username}` : account.label) : '';
+  const notReady =
+    account?.status === 'error'
+      ? `La cuenta «${accountName}» está en error${account.lastError ? ` (${account.lastError})` : ''}: pulsa «Probar conexión» en Cuentas.`
+      : account?.status === 'unverified'
+        ? `La cuenta «${accountName}» aún no está verificada: pulsa «Probar conexión» en Cuentas.`
+        : null;
   const len = captionLength(caption);
 
   return (
@@ -337,13 +362,18 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
           </div>
         )}
 
+        {notReady && (
+          <div className="alert alert-warning" role="alert" data-testid="editor-account-not-ready">
+            {notReady} Mientras tanto solo puedes guardar borradores. <Link to="/cuentas">Ir a Cuentas</Link>
+          </div>
+        )}
         <section className="card">
           <div className="form-grid">
             <Field label="Cuenta" htmlFor="post-account" error={errors.accountId?.message}>
               <select
                 className="select"
                 {...describedBy('post-account', { error: errors.accountId?.message })}
-                {...register('accountId')}
+                {...register('accountId', { onChange: (e: { target: { value: string } }) => dropForeignMedia(e.target.value) })}
                 data-testid="editor-account"
               >
                 {accounts.map((a) => (
@@ -519,10 +549,10 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
           <button type="button" className="btn" onClick={() => submit('draft')} disabled={busy} data-testid="editor-save-draft">
             {pendingAction === 'draft' ? 'Guardando…' : 'Guardar borrador'}
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => submit('schedule')} disabled={busy} data-testid="editor-schedule">
+          <button type="button" className="btn btn-primary" onClick={() => submit('schedule')} disabled={busy || Boolean(notReady)} data-testid="editor-schedule">
             {pendingAction === 'schedule' ? 'Programando…' : 'Programar'}
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => submit('publish_now')} disabled={busy} data-testid="editor-publish-now">
+          <button type="button" className="btn btn-primary" onClick={() => submit('publish_now')} disabled={busy || Boolean(notReady)} data-testid="editor-publish-now">
             {pendingAction === 'publish_now' ? 'Publicando…' : 'Publicar ahora'}
           </button>
         </div>
@@ -562,21 +592,38 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
   );
 }
 
-function ReadOnlyPost({ post, media, timezone }: { post: Post; media: Media[]; timezone: string }) {
+function ReadOnlyPost({ post, media, timezone, account }: { post: Post; media: Media[]; timezone: string; account?: Account }) {
+  const published = post.status === 'published' && Boolean(post.igMediaId);
   return (
+    <>
     <div className="card" data-testid="post-readonly">
       <p>
         <PostStatusBadge status={post.status} /> · {POST_TYPE_LABEL[post.type]}
       </p>
       <p className="muted small">Esta publicación ya no se puede editar.</p>
       {post.publishedAt && <p>Publicada el {formatInTz(post.publishedAt, timezone)}.</p>}
+      {post.deletedOnInstagramAt && (
+        <div className="alert alert-warning" role="status" data-testid="post-deleted-on-instagram">
+          Esta publicación se borró de Instagram el {formatInTz(post.deletedOnInstagramAt, timezone)}. Aquí solo queda el historial.
+        </div>
+      )}
       {!post.publishedAt && post.scheduledAt && <p>Programada para el {formatInTz(post.scheduledAt, timezone)}.</p>}
-      {post.permalink && (
+      {post.permalink && !post.deletedOnInstagramAt && (
         <p>
           <a href={post.permalink} target="_blank" rel="noreferrer">
             Ver en Instagram
           </a>
         </p>
+      )}
+      {published && !post.deletedOnInstagramAt && (
+        <>
+          <DeleteOnInstagramButton
+            target={{ kind: 'posts', id: post.id, caption: post.caption, date: post.publishedAt, mediaId: post.mediaIds[0] }}
+            account={account}
+            timezone={timezone}
+          />
+          <DeleteUnsupportedNote account={account} />
+        </>
       )}
       <p style={{ whiteSpace: 'pre-wrap' }}>{post.caption || <span className="muted">(sin texto)</span>}</p>
       <div className={styles.readonlyMedia}>
@@ -594,6 +641,8 @@ function ReadOnlyPost({ post, media, timezone }: { post: Post; media: Media[]; t
         )}
       </div>
     </div>
+    {published && !post.deletedOnInstagramAt && <CommentsPanel source={{ kind: 'posts', id: post.id }} timezone={timezone} />}
+    </>
   );
 }
 
@@ -620,6 +669,7 @@ export function EditorPage() {
         post={postQuery.data.post}
         media={postQuery.data.media}
         timezone={accounts.find((a) => a.id === postQuery.data.post.accountId)?.timezone ?? timezone}
+        account={accounts.find((a) => a.id === postQuery.data.post.accountId)}
       />
     );
   else
