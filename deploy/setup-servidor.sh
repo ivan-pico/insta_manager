@@ -6,33 +6,46 @@
 #        sudo bash setup-servidor.sh --desinstalar
 #        bash setup-servidor.sh --ayuda
 #
-# Qué hace (resumen; el script lo va explicando mientras se ejecuta):
-#   1. Comprueba el sistema, nginx y localiza el vhost de vls18743.dinaserver.com
-#   2. Instala ffmpeg si falta
-#   3. Crea /etc/nginx/snippets/insta-manager.conf (location /insta/ -> 127.0.0.1:3002)
-#   4. Hace copia de seguridad del vhost
-#   5. Inserta UNA línea "include" en el server block HTTPS correcto
-#   6. Valida con nginx -t (si falla, restaura la copia) y recarga nginx
-#   7. Activa "linger" para el usuario de la app (pm2 sobrevive al cierre de sesión)
-#   8. Crea /home/<usuario>/apps/insta-manager
-#   9. Comprobación final con curl
+# La app queda en https://vls18743.dinaserver.com/insta (solo subruta).
+#
+# Pasos (el script lo va explicando mientras se ejecuta):
+#    1. Comprueba el sistema, el usuario, nginx y localiza el vhost
+#    2. Instala ffmpeg si falta
+#    3. Crea /etc/nginx/snippets/insta-manager.conf (location /insta/ -> 127.0.0.1:3002)
+#    4. Copia de seguridad del vhost en ~usuario/backup/nginx
+#    5. Inserta UNA línea "include" en el server block HTTPS correcto
+#    6. Valida con nginx -t (si falla, restaura la copia) y recarga nginx
+#    7. Crea /var/www/insta-manager y las carpetas de copias en la HOME
+#    8. Servicio systemd de la app + servicio/timer de copia diaria de la BD
+#    9. Permiso sudo limitado para reiniciar la app sin contraseña (aparte)
+#   10. Comprobación final con curl
 # ============================================================================
 set -euo pipefail
 
 # ---------------------------------------------------------------- constantes
 DOMINIO="vls18743.dinaserver.com"
 NGINX_DIR="${NGINX_DIR:-/etc/nginx}"
+SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
+SUDOERS_DIR="${SUDOERS_DIR:-/etc/sudoers.d}"
+HOME_BASE="${HOME_BASE:-/home}"
+APP_DIR="${APP_DIR:-/var/www/insta-manager}"
 SNIPPET="$NGINX_DIR/snippets/insta-manager.conf"
 INCLUDE_REL="snippets/insta-manager.conf"
 MARCADOR="# insta-manager"
 LINEA_INCLUDE="include $INCLUDE_REL; $MARCADOR (no editar a mano; quitar con --desinstalar)"
-BACKUP_DIR="$NGINX_DIR/insta-manager-backups"
-TOTAL_PASOS=9
+UNIT_APP="$SYSTEMD_DIR/insta-manager.service"
+UNIT_BKP="$SYSTEMD_DIR/insta-manager-backup.service"
+UNIT_TMR="$SYSTEMD_DIR/insta-manager-backup.timer"
+SUDOERS_FILE="$SUDOERS_DIR/insta-manager"
+TOTAL_PASOS=10
 
 SIMULAR=0
 SI=0
 DESINSTALAR=0
 USUARIO="${SUDO_USER:-}"
+GRUPO=""
+BACKUP_ROOT=""
+BACKUP_DIR=""
 
 HECHO=()
 OMITIDO=()
@@ -64,15 +77,16 @@ ayuda() {
     cat <<EOF
 Uso: sudo bash setup-servidor.sh [opciones]
 
-Prepara nginx, ffmpeg y las carpetas necesarias para desplegar Insta Manager
-en https://$DOMINIO/insta/ (la app escuchará en 127.0.0.1:3002).
+Prepara nginx, ffmpeg, carpetas, servicios systemd y un permiso sudo limitado
+para desplegar Insta Manager en https://$DOMINIO/insta
+(la app escuchará en 127.0.0.1:3002 y vivirá en $APP_DIR).
 
 Opciones:
   --simular        Muestra lo que haría (incluido el diff del vhost) sin cambiar nada.
   --si             No pide confirmación antes de cada cambio.
-  --usuario NOMBRE Usuario propietario de la app (por defecto, el de sudo).
-  --desinstalar    Quita el include y el snippet de nginx (nginx -t + reload).
-                   No desinstala ffmpeg ni borra la carpeta de la app.
+  --usuario NOMBRE Usuario propietario de la app y de las copias (por defecto, el de sudo).
+  --desinstalar    Quita include y snippet de nginx, servicio y timer de systemd y el
+                   permiso sudo. NO borra $APP_DIR, ni ~usuario/backup, ni ffmpeg.
   --ayuda          Muestra este mensaje.
 
 Es idempotente: ejecutarlo dos veces no duplica nada.
@@ -87,6 +101,28 @@ confirmar() {
     local r=""
     read -r -p "    ¿$1? [s/N] " r || r=""
     [[ "$r" =~ ^[sSyY]$ ]]
+}
+
+# Valida el usuario y calcula las rutas que dependen de él.
+definir_usuario() {
+    if [[ -z "$USUARIO" || "$USUARIO" == "root" ]]; then
+        fallo "No sé qué usuario usar (SUDO_USER='${SUDO_USER:-}'). Ejecuta con sudo desde tu usuario o añade --usuario NOMBRE."
+    fi
+    id "$USUARIO" >/dev/null 2>&1 || fallo "El usuario '$USUARIO' no existe."
+    GRUPO="$(id -gn "$USUARIO")"
+    BACKUP_ROOT="$HOME_BASE/$USUARIO/backup"
+    BACKUP_DIR="$BACKUP_ROOT/nginx"
+}
+
+# Crea/ajusta un directorio con propietario y modo. Devuelve 0 si ya estaba bien.
+# Uso: asegurar_dir <ruta> <modo> <propietario:grupo>
+asegurar_dir() {
+    local d="$1" modo="$2" dueno="$3"
+    if [[ -d "$d" && "$(stat -c '%U:%G %a' "$d")" == "$dueno $modo" ]]; then return 0; fi
+    mkdir -p "$d"
+    chown "$dueno" "$d"
+    chmod "$modo" "$d"
+    return 1
 }
 
 # ------------------------------------------------- lógica de edición del vhost
@@ -193,6 +229,80 @@ location /insta/ {
 EOF
 }
 
+# ----------------------------------------------------------- units de systemd
+contenido_unit_app() {
+    cat <<EOF
+# Insta Manager - servicio de la app (gestionado por setup-servidor.sh)
+# El archivo $APP_DIR/.env debe definir HOST=127.0.0.1, PORT=3002 y BASE_PATH=/insta.
+[Unit]
+Description=Insta Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$USUARIO
+Group=$GRUPO
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$APP_DIR/.env
+ExecStart=/usr/bin/node --max-old-space-size=256 server/dist/index.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=400M
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+contenido_unit_backup() {
+    cat <<EOF
+# Insta Manager - copia diaria de la base de datos (la lanza el timer)
+[Unit]
+Description=Insta Manager - copia de seguridad de la base de datos
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=$USUARIO
+Group=$GRUPO
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$APP_DIR/.env
+Environment=BACKUP_DIR=$BACKUP_ROOT/insta-manager BACKUP_KEEP=7
+ExecStart=/usr/bin/node server/dist/scripts/backup.js
+EOF
+}
+
+contenido_timer_backup() {
+    cat <<'EOF'
+# Insta Manager - temporizador de la copia diaria (sustituye al crontab)
+[Unit]
+Description=Insta Manager - copia diaria de la base de datos
+
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+contenido_sudoers() {
+    local sc="$1"
+    cat <<EOF
+# Insta Manager: permite a $USUARIO reiniciar/consultar SOLO este servicio sin contraseña.
+# 'status' se excluye a propósito: abre un paginador (less) desde el que se podría obtener una shell de root.
+# Gestionado por setup-servidor.sh. Quitar con --desinstalar.
+$USUARIO ALL=(root) NOPASSWD: $sc restart insta-manager, $sc is-active insta-manager
+EOF
+}
+
 # ----------------------------------------------------------------- utilidades
 codigo_http() {
     curl -sk -o /dev/null -w '%{http_code}' --max-time 20 "$1" 2>/dev/null || true
@@ -244,6 +354,46 @@ localizar_vhost() {
     VHOST="${candidatos[0]}"
 }
 
+# Hace la copia del vhost en ~usuario/backup/nginx. Deja la ruta en $BACKUP.
+copiar_vhost() {
+    asegurar_dir "$BACKUP_ROOT" 700 "$USUARIO:$GRUPO" || true
+    asegurar_dir "$BACKUP_DIR" 700 "$USUARIO:$GRUPO" || true
+    BACKUP="$BACKUP_DIR/$(basename "$VHOST").$(date +%Y%m%d-%H%M%S)"
+    cp -p "$VHOST" "$BACKUP"
+    ok "Copia guardada en: $BACKUP"
+}
+
+# Escribe un archivo si no existe o es distinto (con diff y confirmación).
+# Uso: escribir_archivo <destino> <nuevo> <modo> <descripción>   -> 0 si cambió algo
+escribir_archivo() {
+    local destino="$1" nuevo="$2" modo="$3" desc="$4"
+    if [[ -f "$destino" ]] && cmp -s "$destino" "$nuevo"; then
+        ok "$desc ya existe con el mismo contenido: ya estaba hecho."
+        omitido "$desc ya correcto"
+        return 1
+    fi
+    if [[ -f "$destino" ]]; then
+        aviso "$desc existe pero es distinto. Diferencias (actual -> nuevo):"
+        diff -u "$destino" "$nuevo" | sed 's/^/      /' || true
+    else
+        info "Se creará $destino ($desc)."
+    fi
+    if (( SIMULAR )); then
+        aviso "Simulación: no se escribe $destino."
+        omitido "Escribir $desc (simulación)"
+        return 1
+    fi
+    if confirmar "Escribir $destino"; then
+        mkdir -p "$(dirname "$destino")"
+        install -m "$modo" "$nuevo" "$destino"
+        ok "$desc escrito."
+        hecho "$desc ($destino)"
+        return 0
+    fi
+    omitido "Escribir $desc (rechazado)"
+    return 1
+}
+
 resumen() {
     echo
     echo "${C_BOLD}================ RESUMEN ================${C_RESET}"
@@ -258,7 +408,7 @@ resumen() {
 
 # ------------------------------------------------------------------ desinstalar
 desinstalar() {
-    TOTAL_PASOS=3
+    TOTAL_PASOS=5
     paso 1 "Localizando el vhost de $DOMINIO…"
     localizar_vhost || fallo "No se puede localizar el vhost de forma inequívoca. No se toca nada."
     ok "Vhost: $VHOST"
@@ -272,10 +422,7 @@ desinstalar() {
             aviso "Simulación: no se cambia nada."
             omitido "Quitar el include (simulación)"
         elif confirmar "Quitar el include del vhost"; then
-            mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"
-            BACKUP="$BACKUP_DIR/$(basename "$VHOST").$(date +%Y%m%d-%H%M%S)"
-            cp -p "$VHOST" "$BACKUP"
-            ok "Copia de seguridad: $BACKUP"
+            copiar_vhost
             cat "$TMP/vhost.sin" >"$VHOST"
             hecho "Include quitado de $VHOST"
         else
@@ -307,7 +454,41 @@ desinstalar() {
     else
         omitido "nginx no recargado (sin cambios)"
     fi
-    info "ffmpeg y /home/<usuario>/apps/insta-manager NO se tocan."
+
+    paso 4 "Quitando servicio y timer de systemd…"
+    local u hay=0
+    for u in "$UNIT_TMR" "$UNIT_BKP" "$UNIT_APP"; do if [[ -f "$u" ]]; then hay=1; fi; done
+    if (( ! hay )); then
+        ok "No hay units de Insta Manager: ya estaba hecho."
+        omitido "Units ya ausentes"
+    elif (( SIMULAR )); then
+        aviso "Simulación: se pararían/deshabilitarían el timer y el servicio y se borrarían sus units."
+    elif confirmar "Parar, deshabilitar y borrar insta-manager (servicio y timer de copias)"; then
+        systemctl disable --now insta-manager-backup.timer >/dev/null 2>&1 || true
+        systemctl disable --now insta-manager.service >/dev/null 2>&1 || true
+        systemctl stop insta-manager-backup.service >/dev/null 2>&1 || true
+        rm -f "$UNIT_TMR" "$UNIT_BKP" "$UNIT_APP"
+        systemctl daemon-reload
+        ok "Units eliminadas y daemon-reload hecho."
+        hecho "Servicio y timer de systemd eliminados"
+    else
+        omitido "Borrar units (rechazado)"
+    fi
+
+    paso 5 "Quitando el permiso sudo…"
+    if [[ ! -f "$SUDOERS_FILE" ]]; then
+        ok "No existe $SUDOERS_FILE: ya estaba hecho."
+        omitido "Sudoers ya ausente"
+    elif (( SIMULAR )); then
+        aviso "Simulación: se borraría $SUDOERS_FILE"
+    elif confirmar "Borrar $SUDOERS_FILE"; then
+        rm -f "$SUDOERS_FILE"
+        ok "Permiso sudo eliminado."
+        hecho "Sudoers eliminado"
+    else
+        omitido "Borrar sudoers (rechazado)"
+    fi
+    info "NO se borran: $APP_DIR (app y datos), $BACKUP_ROOT (copias) ni ffmpeg."
     resumen
 }
 
@@ -322,8 +503,11 @@ instalar() {
         fallo "Sistema no soportado (${PRETTY_NAME:-desconocido}). Solo Debian/Ubuntu."
     fi
     ok "Sistema: ${PRETTY_NAME:-$ID}"
+    ok "Usuario de la app: $USUARIO:$GRUPO"
     command -v nginx >/dev/null || fallo "nginx no está instalado."
     ok "nginx instalado: $(nginx -v 2>&1)"
+    if [[ -x /usr/bin/node ]]; then ok "Node: $(/usr/bin/node --version)"
+    else aviso "No existe /usr/bin/node: el servicio no arrancará hasta instalarlo."; fi
     localizar_vhost || fallo "No se encuentra el vhost de forma inequívoca. No he tocado nada."
     ok "Vhost real: $VHOST"
 
@@ -345,8 +529,8 @@ instalar() {
 
     # ¿Existe ya una location /insta ajena a este script?
     local ajenas
-    ajenas="$(grep -RnE "location[[:space:]]+(=|\^~|~\*?)?[[:space:]]*/insta" "$NGINX_DIR" \
-              --exclude-dir="$(basename "$BACKUP_DIR")" 2>/dev/null | grep -vF "$SNIPPET" || true)"
+    ajenas="$(grep -RnE "location[[:space:]]+(=|\^~|~\*?)?[[:space:]]*/insta" "$NGINX_DIR" 2>/dev/null \
+              | grep -vF "$SNIPPET" || true)"
     if [[ -n "$ajenas" ]]; then
         error "Ya existe una 'location /insta' que no es la de este script:"
         echo "      ${ajenas//$'\n'/$'\n      '}" >&2
@@ -385,28 +569,8 @@ instalar() {
     # ---- 3
     paso 3 "Snippet de nginx ($SNIPPET)…"
     contenido_snippet >"$TMP/snippet.nuevo"
-    if [[ -f "$SNIPPET" ]] && cmp -s "$SNIPPET" "$TMP/snippet.nuevo"; then
-        ok "El snippet ya existe con el mismo contenido: ya estaba hecho."
-        omitido "Snippet ya correcto"
-    else
-        if [[ -f "$SNIPPET" ]]; then
-            aviso "El snippet existe pero es distinto. Diferencias (actual -> nuevo):"
-            diff -u "$SNIPPET" "$TMP/snippet.nuevo" | sed 's/^/      /' || true
-        else
-            info "Se creará $SNIPPET con las locations /insta y /insta/ (proxy a 127.0.0.1:3002)."
-        fi
-        if (( SIMULAR )); then
-            aviso "Simulación: no se escribe el snippet."
-            omitido "Escribir snippet (simulación)"
-        elif confirmar "Escribir el snippet"; then
-            mkdir -p "$NGINX_DIR/snippets"
-            install -m 644 "$TMP/snippet.nuevo" "$SNIPPET"
-            ok "Snippet escrito."
-            hecho "Snippet $SNIPPET"
-        else
-            omitido "Escribir snippet (rechazado)"
-        fi
-    fi
+    info "Contiene las locations /insta y /insta/ (proxy a 127.0.0.1:3002, subidas de hasta 300 MB)."
+    escribir_archivo "$SNIPPET" "$TMP/snippet.nuevo" 644 "Snippet de nginx" || true
 
     # ---- 4
     paso 4 "Copia de seguridad del vhost…"
@@ -416,15 +580,12 @@ instalar() {
         ok "El vhost ya tenía el include: no hace falta copia ni cambios."
         omitido "Copia de seguridad (sin cambios)"
     elif (( SIMULAR )); then
-        info "Se copiaría $VHOST a $BACKUP_DIR/$(basename "$VHOST").<fecha> (fuera de sites-enabled)."
+        info "Se copiaría $VHOST a $BACKUP_DIR/$(basename "$VHOST").<fecha> (fuera de sites-enabled y de /etc/nginx)."
         omitido "Copia de seguridad (simulación)"
     else
         info "Se copiará $VHOST a $BACKUP_DIR/ (fuera de sites-enabled, porque nginx cargaría las copias)."
         if confirmar "Hacer la copia de seguridad"; then
-            mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"
-            BACKUP="$BACKUP_DIR/$(basename "$VHOST").$(date +%Y%m%d-%H%M%S)"
-            cp -p "$VHOST" "$BACKUP"
-            ok "Copia guardada en: $BACKUP"
+            copiar_vhost
             hecho "Copia de seguridad: $BACKUP"
         else
             omitido "Copia de seguridad (rechazada); tampoco se modifica el vhost"
@@ -468,58 +629,121 @@ instalar() {
     fi
 
     # ---- 7
-    paso 7 "Linger del usuario de la app…"
-    if [[ -z "$USUARIO" || "$USUARIO" == "root" ]] || ! id "$USUARIO" >/dev/null 2>&1; then
-        aviso "No he podido determinar un usuario válido (SUDO_USER='${SUDO_USER:-}'). Usa --usuario NOMBRE."
-        omitido "Linger y carpeta de la app (sin usuario)"
-        USUARIO=""
-    else
-        info "Usuario de la app: $USUARIO"
-        info "loginctl enable-linger permite que los procesos del usuario (pm2) sigan"
-        info "vivos al cerrar la sesión SSH y arranquen al reiniciar el servidor."
-        if loginctl show-user "$USUARIO" -p Linger 2>/dev/null | grep -q 'Linger=yes' \
-           || [[ -f "/var/lib/systemd/linger/$USUARIO" ]]; then
-            ok "Linger ya estaba activado: ya estaba hecho."
-            omitido "Linger ya activo"
-        elif (( SIMULAR )); then
-            aviso "Simulación: se ejecutaría loginctl enable-linger $USUARIO"
-            omitido "Linger (simulación)"
-        elif confirmar "Activar linger para $USUARIO"; then
-            loginctl enable-linger "$USUARIO"
-            ok "Linger activado."
-            hecho "Linger activado para $USUARIO"
+    paso 7 "Carpetas de la app y de las copias…"
+    info "Se necesitan (propietario $USUARIO:$GRUPO):"
+    info "  $APP_DIR (750)  - código de la app, como /var/www/hsj"
+    info "  $APP_DIR/data (700)  - base de datos y archivos subidos"
+    info "  $BACKUP_ROOT (700), $BACKUP_ROOT/insta-manager (700, copias diarias de la BD),"
+    info "  $BACKUP_ROOT/nginx (700, copias del vhost)"
+    local d m
+    local pendientes=()
+    for par in "$APP_DIR:750" "$APP_DIR/data:700" "$BACKUP_ROOT:700" "$BACKUP_ROOT/insta-manager:700" "$BACKUP_DIR:700"; do
+        d="${par%:*}"; m="${par##*:}"
+        if [[ -d "$d" && "$(stat -c '%U:%G %a' "$d")" == "$USUARIO:$GRUPO $m" ]]; then
+            ok "$d ya estaba bien: ya estaba hecho."
         else
-            omitido "Linger (rechazado)"
+            pendientes+=("$d:$m")
         fi
+    done
+    if (( ${#pendientes[@]} == 0 )); then
+        omitido "Carpetas ya correctas"
+    elif (( SIMULAR )); then
+        aviso "Simulación: se crearían/ajustarían ${#pendientes[@]} carpeta(s)."
+        omitido "Carpetas (simulación)"
+    elif confirmar "Crear/ajustar ${#pendientes[@]} carpeta(s)"; then
+        for par in "${pendientes[@]}"; do
+            d="${par%:*}"; m="${par##*:}"
+            asegurar_dir "$d" "$m" "$USUARIO:$GRUPO" || true
+            ok "$d ($m, $USUARIO:$GRUPO)"
+        done
+        hecho "Carpetas creadas/ajustadas (${#pendientes[@]})"
+    else
+        omitido "Carpetas (rechazado)"
     fi
 
     # ---- 8
-    paso 8 "Carpeta de la app…"
-    if [[ -z "$USUARIO" ]]; then
-        aviso "Omitido: sin usuario válido."
-        omitido "Carpeta de la app (sin usuario)"
-    else
-        local carpeta="/home/$USUARIO/apps/insta-manager"
-        if [[ -d "$carpeta" ]]; then
-            ok "$carpeta ya existe: ya estaba hecho."
-            omitido "Carpeta de la app ya existente"
-        elif (( SIMULAR )); then
-            aviso "Simulación: se crearía $carpeta con propietario $USUARIO."
-            omitido "Carpeta de la app (simulación)"
-        else
-            info "Se creará $carpeta (destino del rsync) con propietario $USUARIO."
-            if confirmar "Crear la carpeta"; then
-                install -d -o "$USUARIO" -g "$(id -gn "$USUARIO")" "/home/$USUARIO/apps" "$carpeta"
-                ok "Carpeta creada."
-                hecho "Carpeta $carpeta"
+    paso 8 "Servicio systemd de la app y copia diaria de la BD…"
+    info "Servicio insta-manager: arranca la app como $USUARIO con límite de memoria (400M)."
+    info "Timer insta-manager-backup: copia diaria de la BD a las 03:30 en $BACKUP_ROOT/insta-manager"
+    info "(se conservan 7 copias). Sustituye a un crontab."
+    contenido_unit_app >"$TMP/app.service"
+    contenido_unit_backup >"$TMP/backup.service"
+    contenido_timer_backup >"$TMP/backup.timer"
+    local cambio=0
+    escribir_archivo "$UNIT_APP" "$TMP/app.service" 644 "Unit insta-manager.service" && cambio=1
+    escribir_archivo "$UNIT_BKP" "$TMP/backup.service" 644 "Unit insta-manager-backup.service" && cambio=1
+    escribir_archivo "$UNIT_TMR" "$TMP/backup.timer" 644 "Unit insta-manager-backup.timer" && cambio=1
+    if (( ! SIMULAR )); then
+        if (( cambio )); then systemctl daemon-reload; ok "systemctl daemon-reload hecho."; fi
+        if [[ -f "$UNIT_APP" ]]; then
+            if systemctl is-enabled insta-manager >/dev/null 2>&1; then
+                ok "insta-manager ya estaba habilitado (arranque al iniciar): ya estaba hecho."
+                omitido "Servicio ya habilitado"
+            elif confirmar "Habilitar insta-manager para que arranque con el sistema (sin arrancarlo)"; then
+                systemctl enable insta-manager
+                hecho "Servicio insta-manager habilitado"
+            fi
+            if [[ -f "$APP_DIR/server/dist/index.js" && -f "$APP_DIR/.env" ]]; then
+                if systemctl is-active insta-manager >/dev/null 2>&1; then
+                    ok "El servicio ya está en marcha."
+                elif confirmar "La app ya está desplegada: arrancar insta-manager ahora"; then
+                    systemctl start insta-manager
+                    hecho "Servicio insta-manager arrancado"
+                fi
             else
-                omitido "Carpeta de la app (rechazada)"
+                info "El servicio NO se arranca: aún no existe $APP_DIR/server/dist/index.js (o falta .env)."
+                info "Se arrancará en el primer despliegue (el despliegue lo reinicia)."
             fi
         fi
+        if [[ -f "$UNIT_TMR" ]]; then
+            if systemctl is-enabled insta-manager-backup.timer >/dev/null 2>&1 \
+               && systemctl is-active insta-manager-backup.timer >/dev/null 2>&1; then
+                ok "El timer de copias ya estaba activo: ya estaba hecho."
+                omitido "Timer ya activo"
+            elif confirmar "Activar el timer de copias diarias (enable --now)"; then
+                systemctl enable --now insta-manager-backup.timer
+                hecho "Timer insta-manager-backup activado"
+            fi
+        fi
+    else
+        aviso "Simulación: se haría daemon-reload, enable insta-manager (sin arrancar si falta server/dist/index.js) y enable --now del timer."
     fi
 
     # ---- 9
-    paso 9 "Comprobación final…"
+    paso 9 "Permiso sudo limitado para reiniciar la app…"
+    info "Para que el despliegue (desde tu máquina, como $USUARIO) reinicie la app sin contraseña,"
+    info "se crea $SUDOERS_FILE (0440) que permite a $USUARIO, SIN contraseña y SOLO, estos 2 comandos:"
+    local sc
+    sc="$(command -v systemctl || echo /usr/bin/systemctl)"
+    info "  $sc restart insta-manager"
+    info "  $sc is-active insta-manager"
+    info "(Para ver el estado usa: systemctl status insta-manager, sin sudo.)"
+    info "No da acceso root general ni permite tocar otros servicios. Se valida con visudo -cf antes de instalarlo."
+    contenido_sudoers "$sc" >"$TMP/sudoers.nuevo"
+    if [[ -f "$SUDOERS_FILE" ]] && cmp -s "$SUDOERS_FILE" "$TMP/sudoers.nuevo"; then
+        ok "El permiso sudo ya estaba instalado: ya estaba hecho."
+        omitido "Sudoers ya correcto"
+    elif (( SIMULAR )); then
+        aviso "Simulación: se validaría con visudo -cf y se instalaría $SUDOERS_FILE."
+        sed 's/^/      /' "$TMP/sudoers.nuevo"
+        omitido "Sudoers (simulación)"
+    else
+        sed 's/^/      /' "$TMP/sudoers.nuevo"
+        if ! confirmar "Instalar el permiso sudo limitado (confirmación aparte)"; then
+            omitido "Sudoers (rechazado)"
+        elif visudo -cf "$TMP/sudoers.nuevo" >"$TMP/visudo.log" 2>&1; then
+            install -m 0440 -o root -g root "$TMP/sudoers.nuevo" "$SUDOERS_FILE"
+            ok "visudo -cf correcto; instalado $SUDOERS_FILE"
+            hecho "Sudoers $SUDOERS_FILE"
+        else
+            error "visudo -cf ha rechazado el archivo; NO se instala:"
+            sed 's/^/      /' "$TMP/visudo.log" >&2
+            omitido "Sudoers (visudo lo rechazó)"
+        fi
+    fi
+
+    # ---- 10
+    paso 10 "Comprobación final…"
     if (( SIMULAR )); then
         aviso "Simulación: se comprobaría https://$DOMINIO/insta/ y https://$DOMINIO/ con curl."
     elif command -v curl >/dev/null; then
@@ -572,6 +796,7 @@ main() {
         exit 1
     fi
 
+    definir_usuario
     TMP="$(mktemp -d)"
     trap limpiar_tmp EXIT
     if (( SIMULAR )); then aviso "MODO SIMULACIÓN: no se cambiará nada."; fi

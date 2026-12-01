@@ -183,6 +183,26 @@ else
     echo "  (nginx no está instalado localmente: sin prueba nginx -t del snippet)"
 fi
 
+echo "== Units de systemd y sudoers =="
+USUARIO=ivan; GRUPO=ivan; APP_DIR=/var/www/insta-manager; BACKUP_ROOT=/home/ivan/backup
+contenido_unit_app >"$T/app.service"
+for pat in 'User=ivan' 'WorkingDirectory=/var/www/insta-manager' 'EnvironmentFile=/var/www/insta-manager/.env' \
+           'ExecStart=/usr/bin/node --max-old-space-size=256 server/dist/index.js' 'Restart=on-failure' \
+           'RestartSec=5' 'MemoryMax=400M' 'NoNewPrivileges=yes' 'ProtectSystem=full' 'PrivateTmp=yes' \
+           'After=network-online.target' 'Description=Insta Manager'; do
+    if grep -qxF "$pat" "$T/app.service"; then pasa "service contiene: $pat"; else falla "service sin: $pat"; fi
+done
+contenido_unit_backup >"$T/b.service"; contenido_timer_backup >"$T/b.timer"
+grep -qF 'BACKUP_DIR=/home/ivan/backup/insta-manager BACKUP_KEEP=7' "$T/b.service" && pasa "backup.service: variables" || falla "backup.service: variables"
+grep -qx 'Type=oneshot' "$T/b.service" && pasa "backup.service: oneshot" || falla "backup.service: oneshot"
+grep -qxF 'OnCalendar=*-*-* 03:30' "$T/b.timer" && grep -qx 'Persistent=true' "$T/b.timer" && pasa "timer: 03:30 persistente" || falla "timer"
+contenido_sudoers /usr/bin/systemctl >"$T/sudoers"
+if [[ "$(grep -c NOPASSWD "$T/sudoers")" == 1 ]] && ! grep -q 'NOPASSWD: ALL' "$T/sudoers"; then pasa "sudoers: una sola regla, sin ALL"; else falla "sudoers: regla"; fi
+VISUDO="$(command -v visudo || ls /usr/sbin/visudo 2>/dev/null || true)"
+if [[ -n "$VISUDO" ]]; then
+    if "$VISUDO" -cf "$T/sudoers" >/dev/null 2>&1; then pasa "visudo -cf acepta el sudoers"; else falla "visudo -cf rechaza el sudoers"; fi
+else echo "  (visudo no disponible)"; fi
+
 echo
 if (( FALLOS )); then echo "RESULTADO: $FALLOS fallo(s)"; exit 1; fi
 echo "RESULTADO: todo correcto"
