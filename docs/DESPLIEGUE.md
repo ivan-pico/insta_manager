@@ -69,7 +69,7 @@ Archivos en [`deploy/`](../deploy):
 
 | Archivo | Uso |
 | --- | --- |
-| `setup-servidor.sh` | **Con sudo, una vez**: instala ffmpeg, el snippet de nginx, el servicio systemd `insta-manager`, la regla sudoers (solo `restart` e `is-active` de ese servicio), el timer de copias y activa *linger*. Admite `--simular`. |
+| `setup-servidor.sh` | **Con sudo, una vez**: instala ffmpeg, el snippet de nginx, el servicio systemd `insta-manager`, la regla sudoers (solo `restart` e `is-active` de ese servicio) y el timer de copias (en `/home/<usuario>/backup`). Admite `--simular`. |
 | `deploy.sh` | Se ejecuta en tu máquina: build + rsync + instalación remota + reinicio y comprobación. `--dry-run` solo muestra los pasos. |
 | `remote-install.sh` | Lo lanza `deploy.sh` en el servidor (sin sudo): crea el `.env` si falta y ejecuta `npm ci --omit=dev`. |
 | `.env.production.example` | Plantilla del `.env` del servidor. |
@@ -91,7 +91,7 @@ sudo bash ~/insta-manager-setup/setup-servidor.sh --simular   # opcional: ver qu
 sudo bash ~/insta-manager-setup/setup-servidor.sh
 ```
 
-El script (en el repositorio: `deploy/setup-servidor.sh`) instala ffmpeg, crea el snippet de nginx con la `location /insta/` (la referencia está en `deploy/nginx-insta-subruta.conf`), lo incluye en el server block con copia de seguridad, valida con `nginx -t`, recarga nginx, crea el servicio, la regla sudoers y el timer de copias, y activa *linger*. **No modifica la `location /` de la otra app.**
+El script (en el repositorio: `deploy/setup-servidor.sh`) instala ffmpeg, crea el snippet de nginx con la `location /insta/` (la referencia está en `deploy/nginx-insta-subruta.conf`), lo incluye en el server block con copia de seguridad, valida con `nginx -t`, recarga nginx, crea el servicio, la regla sudoers y el timer de copias. **No modifica la `location /` de la otra app.**
 
 ### 2. Crear el `.env` en `/var/www/insta-manager`
 
