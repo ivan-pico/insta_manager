@@ -50,9 +50,42 @@ export type Media = {
   width: number | null;
   height: number | null;
   durationSec: number | null;
-  url: string;
+  /** URL pública; null si el archivo se eliminó en una limpieza de almacenamiento. */
+  url: string | null;
   createdAt: string;
+  /** Fecha de eliminación del archivo (la fila se conserva para el historial). */
+  deletedAt: string | null;
 };
+
+export type StorageLevel = 'ok' | 'warning' | 'critical';
+
+export type StorageInfo = {
+  uploads: { bytes: number; files: number };
+  disk: { totalBytes: number; freeBytes: number; freePercent: number };
+  thresholds: { warnUploadsBytes: number; warnDiskFreePercent: number; criticalDiskFreePercent: number };
+  level: StorageLevel;
+  reasons: string[];
+};
+
+export type CleanupItem = {
+  id: string;
+  kind: MediaKind;
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+  reason: 'orphan' | 'old_post';
+  referenceAt: string;
+};
+
+export type CleanupPreview = {
+  olderThanDays: number;
+  cutoff: string;
+  items: CleanupItem[];
+  count: number;
+  totalBytes: number;
+};
+
+export type CleanupResult = { deleted: number; freedBytes: number; skipped: string[] };
 
 export type PostType = 'image' | 'carousel' | 'reel' | 'story';
 export type PostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed' | 'cancelled';

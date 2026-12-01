@@ -5,17 +5,24 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import { ZodError } from 'zod';
 import { ensureAdminUser, loadSession, requireAuth } from './auth.js';
 import type { Config } from './config.js';
 import { createContext, type AppContext, type ContextOverrides } from './context.js';
 import { openDatabase, runMigrations, type DB } from './db/index.js';
 import { AppError } from './errors.js';
+import { configureSharp } from './media/queue.js';
 import { accountRoutes } from './routes/accounts.js';
 import { authRoutes } from './routes/auth.js';
 import { mediaRoutes } from './routes/media.js';
 import { postRoutes } from './routes/posts.js';
+import { storageRoutes } from './routes/storage.js';
 import { zodIssuesToDetails } from './routes/util.js';
 import { Scheduler, type SchedulerOptions } from './scheduler/index.js';
 import { LIMITS } from './validation/rules.js';
@@ -31,6 +38,19 @@ export type BuildOptions = ContextOverrides & {
 };
 
 export type BuiltApp = { app: FastifyInstance; ctx: AppContext; scheduler: Scheduler };
+
+/**
+ * Adapta el index.html compilado (con base "/") a la subruta configurada en tiempo de ejecución:
+ * antepone BASE_PATH a las rutas absolutas de los recursos e inyecta `window.__BASE_PATH__`
+ * para que el router y el cliente de la API sepan dónde viven. Así no hay que recompilar por entorno.
+ */
+export function renderIndexHtml(html: string, basePath: string): string {
+  const rewritten = basePath
+    ? html.replace(/(\s(?:src|href)=")\/(?!\/)/g, `$1${basePath}/`)
+    : html;
+  const script = `<script>window.__BASE_PATH__=${JSON.stringify(basePath)};</script>`;
+  return rewritten.replace('<head>', `<head>\n    ${script}`);
+}
 
 /** Carpeta del build de web/ que se sirve como SPA (si existe index.html). */
 function resolveWebDist(config: Config): string | null {
@@ -52,6 +72,8 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
     trustProxy: config.TRUST_PROXY,
     bodyLimit: 1024 * 1024,
   });
+
+  configureSharp({ concurrency: config.SHARP_CONCURRENCY, cache: config.SHARP_CACHE });
 
   const db = opts.db ?? openDatabase(config.DATABASE_PATH);
   runMigrations(db);
@@ -75,7 +97,7 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
     loadSession(ctx, request);
   });
   app.addHook('preHandler', async (request, reply) => {
-    requireAuth(request, reply);
+    requireAuth(request, reply, config.BASE_PATH);
   });
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
@@ -112,25 +134,47 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
     return reply.status(500).send({ error: { code: 'INTERNAL_ERROR', message: 'Error interno del servidor' } });
   });
 
-  app.get('/api/health', { config: { public: true } }, async () => ({ status: 'ok', version: VERSION }));
-
-  await authRoutes(app, ctx);
-  await accountRoutes(app, ctx);
-  await mediaRoutes(app, ctx);
-  await postRoutes(app, ctx, scheduler);
-
+  const base = config.BASE_PATH;
   const webDist = resolveWebDist(config);
-  if (webDist) {
-    await app.register(fastifyStatic, { root: webDist, prefix: '/', decorateReply: false, wildcard: true });
-    app.log.info({ webDist }, 'Sirviendo la interfaz web');
-  }
+  const indexHtml = webDist ? renderIndexHtml(readFileSync(path.join(webDist, 'index.html'), 'utf8'), base) : null;
+
+  // Todo cuelga de BASE_PATH ('' = raíz): /api, /media y la interfaz web.
+  await app.register(
+    async (scope) => {
+      scope.get('/api/health', { config: { public: true } }, async () => ({ status: 'ok', version: VERSION }));
+
+      await authRoutes(scope, ctx);
+      await accountRoutes(scope, ctx);
+      await mediaRoutes(scope, ctx);
+      await storageRoutes(scope, ctx);
+      await postRoutes(scope, ctx, scheduler);
+
+      if (webDist && indexHtml) {
+        const sendIndex = (_request: FastifyRequest, reply: FastifyReply) =>
+          reply.type('text/html; charset=utf-8').header('Cache-Control', 'no-cache').send(indexHtml);
+        scope.get('/', sendIndex);
+        scope.get('/index.html', sendIndex);
+        await scope.register(fastifyStatic, {
+          root: webDist,
+          prefix: '/',
+          index: false,
+          decorateReply: false,
+          wildcard: true,
+        });
+        app.log.info({ webDist, basePath: base || '/' }, 'Sirviendo la interfaz web');
+      }
+    },
+    { prefix: base },
+  );
 
   app.setNotFoundHandler((request, reply) => {
-    const url = request.url;
-    const isApi = url === '/api' || url.startsWith('/api/') || url.startsWith('/media/');
-    if (webDist && !isApi && (request.method === 'GET' || request.method === 'HEAD')) {
+    const pathname = request.url.split('?')[0] ?? request.url;
+    const inApp = base === '' || pathname === base || pathname.startsWith(`${base}/`);
+    const rest = inApp ? pathname.slice(base.length) : '';
+    const isApi = rest === '/api' || rest.startsWith('/api/') || rest.startsWith('/media/');
+    if (indexHtml && inApp && !isApi && (request.method === 'GET' || request.method === 'HEAD')) {
       // Fallback SPA: cualquier ruta del cliente devuelve index.html.
-      return reply.type('text/html').sendFile('index.html', webDist);
+      return reply.type('text/html; charset=utf-8').header('Cache-Control', 'no-cache').send(indexHtml);
     }
     return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Ruta no encontrada' } });
   });

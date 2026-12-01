@@ -110,6 +110,12 @@ export class PostsService {
       errors.push({ field: 'mediaIds', message: 'Hay medios repetidos' });
     }
     media.forEach((m) => {
+      if (m.deleted_at) {
+        errors.push({
+          field: `mediaIds.${d.mediaIds.indexOf(m.id)}`,
+          message: 'El medio fue eliminado en una limpieza de almacenamiento: vuelve a subirlo',
+        });
+      }
       if (m.account_id && m.account_id !== d.accountId) {
         errors.push({ field: `mediaIds.${d.mediaIds.indexOf(m.id)}`, message: 'El medio pertenece a otra cuenta' });
       }

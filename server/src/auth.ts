@@ -62,11 +62,18 @@ export function loadSession(ctx: AppContext, request: FastifyRequest): void {
   request.sessionToken = unsigned.value;
 }
 
+/** ¿La URL pertenece a la API (`<BASE_PATH>/api`)? */
+export function isApiUrl(url: string, basePath = ''): boolean {
+  const pathname = url.split('?')[0] ?? url;
+  const api = `${basePath}/api`;
+  return pathname === api || pathname.startsWith(`${api}/`);
+}
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Exige sesión en /api (salvo rutas públicas) y token CSRF en métodos que modifican datos. */
-export function requireAuth(request: FastifyRequest, _reply: FastifyReply): void {
-  if (!request.url.startsWith('/api/') && request.url !== '/api') return;
+export function requireAuth(request: FastifyRequest, _reply: FastifyReply, basePath = ''): void {
+  if (!isApiUrl(request.url, basePath)) return;
   if (request.routeOptions.config?.public) return;
   if (!request.user || !request.session) {
     throw new AppError(401, 'UNAUTHORIZED', 'Debes iniciar sesión');

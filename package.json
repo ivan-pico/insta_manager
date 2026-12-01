@@ -1,10 +1,16 @@
 {
   "name": "insta-manager",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Aplicación web para gestionar cuentas de Instagram: publicar y programar contenido.",
-  "workspaces": ["server", "web", "e2e"],
-  "engines": { "node": ">=22" },
+  "workspaces": [
+    "server",
+    "web",
+    "e2e"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "npm run dev --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",

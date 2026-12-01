@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { ActiveAccountProvider, useActiveAccount } from '../account/ActiveAccount';
-import { useMe } from '../api/hooks';
+import { useMe, useStorage } from '../api/hooks';
 import styles from './Layout.module.css';
 
 const NAV = [
@@ -45,6 +45,26 @@ function AccountSwitcher() {
   );
 }
 
+/** Aviso global cuando el disco o la carpeta de medios se están llenando. */
+function StorageAlert() {
+  const storage = useStorage();
+  const s = storage.data;
+  if (!s || s.level === 'ok') return null;
+  const critical = s.level === 'critical';
+  return (
+    <div
+      className={`alert ${critical ? 'alert-error' : 'alert-warning'}`}
+      role={critical ? 'alert' : 'status'}
+      style={{ margin: 0, borderRadius: 0 }}
+      data-testid="storage-alert"
+      data-level={s.level}
+    >
+      {critical ? 'Almacenamiento crítico: ' : 'Almacenamiento: '}
+      {s.reasons.join('. ')}. <NavLink to="/ajustes">Liberar espacio en Ajustes</NavLink>
+    </div>
+  );
+}
+
 function Shell() {
   const me = useMe();
   const location = useLocation();
@@ -84,6 +104,7 @@ function Shell() {
           )}
         </div>
       </header>
+      <StorageAlert />
       <div className={styles.body}>
         <nav
           id="main-nav"

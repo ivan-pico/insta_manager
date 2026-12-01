@@ -1,8 +1,8 @@
-# Contrato de la API interna (v0.1)
+# Contrato de la API interna (v0.1.1)
 
 Este documento es el contrato entre `server/` (Fastify) y `web/` (React). Si un cambio lo rompe, actualiza este archivo en el mismo commit.
 
-- Base: `/api`. JSON en peticiones y respuestas, salvo la subida de medios (`multipart/form-data`).
+- Base: `/api`. Si el servidor se ejecuta con `BASE_PATH=/insta`, **todas** las rutas (`/api/...`, `/media/...` y la web) cuelgan de ese prefijo: `/insta/api/...`, `/insta/media/...`. En este documento las rutas se escriben sin prefijo. La cookie de sesión lleva `Path=<BASE_PATH>` (o `/` si no hay). JSON en peticiones y respuestas, salvo la subida de medios (`multipart/form-data`).
 - Autenticación: cookie de sesión `im_session` (httpOnly, SameSite=Lax). Todas las rutas excepto `POST /api/auth/login`, `GET /api/health` y `GET /media/*` exigen sesión → si no, `401`.
 - CSRF: las peticiones que modifican datos deben enviar la cabecera `X-CSRF-Token` con el valor devuelto por `GET /api/auth/me`.
 - Errores: `{ "error": { "code": "STRING_CODE", "message": "texto legible en español" } }` con el código HTTP adecuado.
@@ -10,7 +10,7 @@ Este documento es el contrato entre `server/` (Fastify) y `web/` (React). Si un 
 - Fechas: ISO 8601 en UTC (`2026-12-01T09:30:00.000Z`). La zona horaria de visualización va aparte (`timezone`, IANA).
 
 ## Salud
-`GET /api/health` → `{ "status": "ok", "version": "0.1.0" }`
+`GET /api/health` → `{ "status": "ok", "version": "0.1.1" }`
 
 ## Autenticación
 - `POST /api/auth/login` `{ username, password }` → `200 { user: { id, username } }` + cookie. `401 INVALID_CREDENTIALS`, `429 TOO_MANY_ATTEMPTS` (máximo 5 peticiones de login por IP cada 15 minutos, sean correctas o no).
@@ -65,8 +65,9 @@ type Media = {
   kind: "image" | "video";
   mimeType: string; sizeBytes: number;
   width: number | null; height: number | null; durationSec: number | null;
-  url: string;                 // URL pública absoluta (PUBLIC_BASE_URL + /media/<archivo>)
+  url: string | null;          // URL pública absoluta (PUBLIC_BASE_URL + /media/<archivo>); null si está eliminado
   createdAt: string;
+  deletedAt: string | null;    // fecha en que se borró el archivo en una limpieza manual (la fila se conserva)
 };
 ```
 - `POST /api/media` multipart campo `file` (y opcional `accountId`) → `201 { media }`. `400 UNSUPPORTED_MEDIA`, `413 FILE_TOO_LARGE`, `422` si `accountId` no existe.
@@ -75,7 +76,28 @@ type Media = {
   - Vídeo: `width`/`height`/`durationSec` con ffprobe; si no está disponible quedan `null` y no se valida la duración.
 - `GET /api/media/:id` → `{ media }`
 - `DELETE /api/media/:id` → `204` (`409 MEDIA_IN_USE` si lo usa una publicación en `draft`, `scheduled`, `publishing` o `failed`)
-- `GET /media/:filename` → archivo estático, sin autenticación (Instagram lo descarga desde aquí).
+- `GET /media/:filename` → archivo estático, sin autenticación (Instagram lo descarga desde aquí). `404` si el archivo fue eliminado.
+- Las subidas se escriben en streaming a disco (nunca se cargan enteras en memoria) y se procesan de una en una (cola en serie; sharp con 1 hilo y sin caché por defecto).
+- Un medio con `deletedAt` no se puede añadir a una publicación (`422`, campo `mediaIds.N`); las publicaciones ya publicadas/canceladas lo conservan en su historial y la web muestra «medio eliminado».
+
+## Almacenamiento y limpieza manual
+Los medios **no caducan automáticamente**: solo se borran a mano (o con `DELETE /api/media/:id`).
+
+- `GET /api/storage` →
+  ```ts
+  {
+    uploads: { bytes: number; files: number };            // carpeta UPLOADS_DIR
+    disk: { totalBytes: number; freeBytes: number; freePercent: number };  // fs.statfs
+    thresholds: { warnUploadsBytes: number; warnDiskFreePercent: number; criticalDiskFreePercent: number };
+    level: "ok" | "warning" | "critical";
+    reasons: string[];                                    // motivos legibles del nivel
+  }
+  ```
+  `critical` si el espacio libre del disco < `STORAGE_CRITICAL_DISK_FREE_PERCENT` (def. 5); `warning` si < `STORAGE_WARN_DISK_FREE_PERCENT` (def. 15) o si los medios superan `STORAGE_WARN_UPLOADS_GB` (def. 5).
+- `GET /api/storage/cleanup-preview?olderThanDays=N` (1–3650) →
+  `{ olderThanDays, cutoff, items: [{ id, kind, filename, sizeBytes, createdAt, reason, referenceAt }], count, totalBytes }`.
+  Candidatos: medios cuyas publicaciones están **todas** en `published` o `cancelled` y la más reciente (`publishedAt`, o `updatedAt` si no hay) es anterior a N días, y medios **huérfanos** (sin publicación) creados hace más de N días (`reason`: `old_post` | `orphan`). Nunca incluye medios usados por borradores, programadas, publicando o fallidas.
+- `POST /api/storage/cleanup` `{ olderThanDays, mediaIds: string[] }` → `200 { deleted, freedBytes, skipped: string[] }`. Revalida en el servidor: solo borra los ids que siguen siendo candidatos; el resto va en `skipped`. Borra el archivo y marca la fila con `deletedAt`.
 
 ## Publicaciones
 ```ts

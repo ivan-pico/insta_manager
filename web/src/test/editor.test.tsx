@@ -35,6 +35,7 @@ vi.mock('../api/endpoints', async (importOriginal) => {
           durationSec: null,
           url: `/media/${file.name}`,
           createdAt: new Date().toISOString(),
+          deletedAt: null,
         };
         db.media.push(media);
         return media;

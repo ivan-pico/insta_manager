@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchMe } from './client';
-import { accountsApi, postsApi } from './endpoints';
+import { accountsApi, postsApi, storageApi } from './endpoints';
 import type { AccountInput, Post, PostFilters, PostInput } from './types';
 
 export const queryKeys = {
@@ -10,6 +10,8 @@ export const queryKeys = {
   posts: ['posts'] as const,
   postList: (filters: PostFilters) => ['posts', 'list', filters] as const,
   post: (id: string) => ['posts', 'detail', id] as const,
+  storage: ['storage'] as const,
+  cleanupPreview: (days: number) => ['storage', 'cleanup-preview', days] as const,
 };
 
 export function useMe() {
@@ -92,5 +94,37 @@ export function usePostAction(kind: 'cancel' | 'retry' | 'remove' | 'publish') {
   return useMutation({
     mutationFn: async (id: string): Promise<unknown> => postsApi[kind](id),
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.posts }),
+  });
+}
+
+/** Uso de disco y medios (se refresca cada 5 minutos para el aviso de la cabecera). */
+export function useStorage() {
+  return useQuery({
+    queryKey: queryKeys.storage,
+    queryFn: storageApi.info,
+    refetchInterval: 5 * 60_000,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useCleanupPreview(days: number | null) {
+  return useQuery({
+    queryKey: queryKeys.cleanupPreview(days ?? 0),
+    queryFn: () => storageApi.preview(days as number),
+    enabled: days !== null,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useCleanup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ days, ids }: { days: number; ids: string[] }) => storageApi.cleanup(days, ids),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.storage });
+      void qc.invalidateQueries({ queryKey: queryKeys.posts });
+    },
   });
 }

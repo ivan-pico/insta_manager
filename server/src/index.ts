@@ -1,17 +1,6 @@
-import { existsSync } from 'node:fs';
-import path from 'node:path';
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
-
-/** Carga `.env` (del directorio actual o de la raíz del repositorio) si existe. */
-function loadDotEnv(): void {
-  for (const candidate of [path.resolve('.env'), path.resolve(import.meta.dirname, '../../.env')]) {
-    if (existsSync(candidate)) {
-      process.loadEnvFile(candidate);
-      return;
-    }
-  }
-}
+import { loadDotEnv } from './env.js';
 
 async function main(): Promise<void> {
   loadDotEnv();

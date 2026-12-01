@@ -473,3 +473,18 @@ img {
   cursor: pointer;
   font-weight: 700;
 }
+
+/* Lista de pares etiqueta / valor (p. ej. uso de almacenamiento) */
+.kv {
+  margin: 0 0 1rem;
+  display: grid;
+  gap: 0.4rem;
+}
+.kv dt {
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+.kv dd {
+  margin: 0;
+  font-weight: 600;
+}

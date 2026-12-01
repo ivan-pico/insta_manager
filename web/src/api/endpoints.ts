@@ -2,11 +2,14 @@ import { ApiError, absoluteUrl, apiRequest, ensureCsrfToken, notifyUnauthorized 
 import type {
   Account,
   AccountInput,
+  CleanupPreview,
+  CleanupResult,
   Media,
   Post,
   PostFilters,
   PostInput,
   PublishingLimit,
+  StorageInfo,
   User,
 } from './types';
 
@@ -58,6 +61,15 @@ export const postsApi = {
 export const mediaApi = {
   get: (id: string) => apiRequest<{ media: Media }>(`/api/media/${id}`).then((r) => r.media),
   remove: (id: string) => apiRequest<void>(`/api/media/${id}`, { method: 'DELETE' }),
+};
+
+// --- Almacenamiento ---
+export const storageApi = {
+  info: () => apiRequest<StorageInfo>('/api/storage'),
+  preview: (olderThanDays: number) =>
+    apiRequest<CleanupPreview>('/api/storage/cleanup-preview', { query: { olderThanDays: String(olderThanDays) } }),
+  cleanup: (olderThanDays: number, mediaIds: string[]) =>
+    apiRequest<CleanupResult>('/api/storage/cleanup', { method: 'POST', body: { olderThanDays, mediaIds } }),
 };
 
 export type UploadHandle = { promise: Promise<Media>; abort: () => void };

@@ -1,4 +1,4 @@
-import type { Account, Media, Post } from '../api/types';
+import type { Account, CleanupItem, Media, Post, StorageInfo } from '../api/types';
 
 /** Base de datos en memoria para la API simulada (desarrollo y tests). */
 export type MockDb = {
@@ -9,6 +9,9 @@ export type MockDb = {
   secrets: Record<string, { appSecret: string; accessToken: string }>;
   media: Media[];
   posts: Post[];
+  /** Almacenamiento simulado y medios que la limpieza considera candidatos. */
+  storage: StorageInfo;
+  cleanupItems: CleanupItem[];
   quota: Record<string, { quotaUsage: number; quotaTotal: number }>;
   seq: number;
 };
@@ -80,6 +83,7 @@ export function createSeed(): MockDb {
     durationSec: null,
     url: placeholder(color as string, text as string),
     createdAt: created,
+    deletedAt: null,
   }));
 
   const base = {
@@ -117,6 +121,14 @@ export function createSeed(): MockDb {
     },
     media,
     posts,
+    storage: {
+      uploads: { bytes: 4_200_000, files: 12 },
+      disk: { totalBytes: 20_000_000_000, freeBytes: 14_000_000_000, freePercent: 70 },
+      thresholds: { warnUploadsBytes: 5 * 1024 ** 3, warnDiskFreePercent: 15, criticalDiskFreePercent: 5 },
+      level: 'ok',
+      reasons: [],
+    },
+    cleanupItems: [],
     // La cuota la fija Meta (p. ej. 50/24 h): se devuelve tal cual, nunca se asume 100.
     quota: { acc_1: { quotaUsage: 7, quotaTotal: 50 }, acc_2: { quotaUsage: 0, quotaTotal: 50 } },
     seq: 100,
