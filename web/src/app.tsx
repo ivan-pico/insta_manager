@@ -4,6 +4,7 @@ import type { RouteObject } from 'react-router';
 import { RouterProvider, createBrowserRouter } from 'react-router';
 import { setUnauthorizedHandler } from './api/client';
 import { queryKeys } from './api/hooks';
+import { getBasePath } from './lib/basePath';
 import { RequireAuth } from './auth/RequireAuth';
 import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
@@ -72,7 +73,7 @@ export function AppProviders({ client, children }: { client: QueryClient; childr
 
 export function App() {
   const [client] = useState(createQueryClient);
-  const [router] = useState(() => createBrowserRouter(routes));
+  const [router] = useState(() => createBrowserRouter(routes, { basename: getBasePath() || undefined }));
   return (
     <AppProviders client={client}>
       <RouterProvider router={router} />

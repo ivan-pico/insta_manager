@@ -9,6 +9,7 @@ import { authApi } from '../api/endpoints';
 import { queryKeys, useMe } from '../api/hooks';
 import { useToast } from '../components/Toast';
 import { Field, describedBy } from '../components/ui';
+import { StorageSection } from './settings/StorageSection';
 
 const MIN_PASSWORD = 8;
 
@@ -134,7 +135,8 @@ export function SettingsPage() {
       <div className="page-header">
         <h1>Ajustes</h1>
       </div>
-      <div style={{ maxWidth: 520 }}>
+      <div style={{ maxWidth: 640 }}>
+        <StorageSection />
         <PasswordForm />
         <section className="card" aria-labelledby="session-title">
           <h2 id="session-title">Sesión</h2>

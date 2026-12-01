@@ -581,7 +581,16 @@ function ReadOnlyPost({ post, media, timezone }: { post: Post; media: Media[]; t
       <p style={{ whiteSpace: 'pre-wrap' }}>{post.caption || <span className="muted">(sin texto)</span>}</p>
       <div className={styles.readonlyMedia}>
         {media.map((m) =>
-          m.kind === 'image' ? <img key={m.id} src={m.url} alt="" /> : <video key={m.id} src={m.url} controls />,
+          !m.url ? (
+            <div key={m.id} className="muted small" data-testid={`media-deleted-${m.id}`}>
+              Medio eliminado
+              {m.deletedAt ? ` el ${formatInTz(m.deletedAt, timezone)}` : ''} (limpieza de almacenamiento).
+            </div>
+          ) : m.kind === 'image' ? (
+            <img key={m.id} src={m.url} alt="" />
+          ) : (
+            <video key={m.id} src={m.url} controls />
+          ),
         )}
       </div>
     </div>

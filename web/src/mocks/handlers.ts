@@ -247,6 +247,7 @@ export const handlers = [
         durationSec: null,
         url,
         createdAt: now(),
+        deletedAt: null,
       };
       db.media.push(media);
       return HttpResponse.json({ media }, { status: 201 });
@@ -268,6 +269,42 @@ export const handlers = [
       if (inUse) return apiError(409, 'MEDIA_IN_USE', 'El medio lo usa una publicación pendiente.');
       db.media = db.media.filter((m) => m.id !== params.id);
       return new HttpResponse(null, { status: 204 });
+    }),
+  ),
+
+  // --- Almacenamiento ---
+  http.get('/api/storage', authed(() => HttpResponse.json(db.storage))),
+  http.get(
+    '/api/storage/cleanup-preview',
+    authed(({ request }) => {
+      const days = Number(new URL(request.url).searchParams.get('olderThanDays'));
+      if (!Number.isInteger(days) || days < 1)
+        return apiError(422, 'VALIDATION_ERROR', 'Datos no válidos', [{ field: 'olderThanDays', message: 'Mínimo 1 día' }]);
+      const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+      const items = db.cleanupItems.filter((i) => i.referenceAt < cutoff);
+      return HttpResponse.json({
+        olderThanDays: days,
+        cutoff,
+        items,
+        count: items.length,
+        totalBytes: items.reduce((n, i) => n + i.sizeBytes, 0),
+      });
+    }),
+  ),
+  http.post(
+    '/api/storage/cleanup',
+    authed(async ({ request }) => {
+      const body = (await request.json()) as { olderThanDays: number; mediaIds: string[] };
+      const cutoff = new Date(Date.now() - body.olderThanDays * 86_400_000).toISOString();
+      const ok = db.cleanupItems.filter((i) => body.mediaIds.includes(i.id) && i.referenceAt < cutoff);
+      const okIds = new Set(ok.map((i) => i.id));
+      db.cleanupItems = db.cleanupItems.filter((i) => !okIds.has(i.id));
+      for (const m of db.media) if (okIds.has(m.id)) Object.assign(m, { url: null, deletedAt: now() });
+      return HttpResponse.json({
+        deleted: ok.length,
+        freedBytes: ok.reduce((n, i) => n + i.sizeBytes, 0),
+        skipped: body.mediaIds.filter((id) => !okIds.has(id)),
+      });
     }),
   ),
 

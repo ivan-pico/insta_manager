@@ -1,3 +1,4 @@
+import { withBasePath } from '../lib/basePath';
 import type { ApiErrorBody, MeResponse, ValidationDetail } from './types';
 
 /** Error normalizado de la API: `{ error: { code, message, details? } }`. */
@@ -91,7 +92,8 @@ type RequestOptions = {
 
 /** URL absoluta en el mismo origen (necesario también en tests, donde fetch no admite rutas relativas). */
 export function absoluteUrl(path: string): string {
-  return typeof window !== 'undefined' ? new URL(path, window.location.origin).toString() : path;
+  const full = withBasePath(path);
+  return typeof window !== 'undefined' ? new URL(full, window.location.origin).toString() : full;
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {

@@ -21,7 +21,7 @@ export function itemFromMedia(media: Media): EditorItem {
     key: newItemKey(),
     status: 'done',
     progress: 100,
-    name: media.url.split('/').pop() ?? media.id,
+    name: media.url?.split('/').pop() ?? media.id,
     previewUrl: media.url,
     meta: media,
     media,
