@@ -185,7 +185,7 @@ Los medios **no caducan solos**. En **Ajustes → Almacenamiento** ves el uso, e
 ```bash
 journalctl -u insta-manager -f                  # en vivo
 journalctl -u insta-manager -n 200 --no-pager
-journalctl -u insta-manager-backup -n 20 --no-pager   # última copia (nombre del servicio del timer según setup-servidor.sh)
+journalctl -u insta-manager-backup -n 20 --no-pager   # última copia diaria
 ```
 
 journald ya rota y limita los logs del sistema.
