@@ -75,6 +75,40 @@ export type PublishHooks = {
   onContainerCreated?: (containerId: string) => void;
 };
 
+export type InstagramMediaChild = {
+  id: string;
+  mediaType: string | null;
+  mediaUrl: string | null;
+  thumbnailUrl: string | null;
+};
+
+export type InstagramMediaItem = {
+  id: string;
+  caption: string | null;
+  mediaType: string | null;
+  mediaProductType: string | null;
+  mediaUrl: string | null;
+  thumbnailUrl: string | null;
+  permalink: string | null;
+  timestamp: string | null;
+  likeCount: number | null;
+  commentsCount: number | null;
+  children: InstagramMediaChild[];
+};
+
+export type ListMediaResult = {
+  items: InstagramMediaItem[];
+  /** Cursor para la página siguiente; null si no hay más. */
+  nextAfter: string | null;
+};
+
+/** Campos pedidos a `GET /{ig-user-id}/media` (ver docs/API.md, "Sincronización"). */
+export const MEDIA_FIELDS =
+  'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,children{id,media_type,media_url,thumbnail_url}';
+/** Conjunto conservador si la API rechaza algún campo (error 100) en el modo de la cuenta. */
+export const MEDIA_FIELDS_BASIC =
+  'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,children{id,media_type,media_url,thumbnail_url}';
+
 type ContainerStatus = 'EXPIRED' | 'ERROR' | 'FINISHED' | 'IN_PROGRESS' | 'PUBLISHED' | string;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -243,6 +277,72 @@ export class InstagramClient {
       throw new InstagramApiError(502, { message: 'La API no devolvió config.quota_total' });
     }
     return { quotaUsage: first?.quota_usage ?? 0, quotaTotal };
+  }
+
+  // ---------------------------------------------------------------- Lectura de contenido
+
+  /**
+   * Lista las publicaciones del perfil (`GET /{ig-user-id}/media`), de la más reciente a la más antigua.
+   * Mismo endpoint en ambos modos (cambia solo el host). Paginación por cursores (`after`).
+   * Si la API rechaza algún campo (código 100), reintenta con el conjunto básico.
+   */
+  async listMedia(
+    account: { igUserId: string; accessToken: string },
+    opts: { after?: string | null; limit?: number } = {},
+  ): Promise<ListMediaResult> {
+    type RawChild = { id?: string; media_type?: string; media_url?: string; thumbnail_url?: string };
+    type Raw = {
+      data?: (RawChild & {
+        caption?: string;
+        media_product_type?: string;
+        permalink?: string;
+        timestamp?: string;
+        like_count?: number;
+        comments_count?: number;
+        children?: { data?: RawChild[] };
+      })[];
+      paging?: { cursors?: { after?: string }; next?: string };
+    };
+    const call = (fields: string) =>
+      this.request<Raw>(
+        'GET',
+        `/${encodeURIComponent(account.igUserId)}/media`,
+        { fields, limit: opts.limit ?? 25, after: opts.after ?? undefined },
+        account.accessToken,
+      );
+    let raw: Raw;
+    try {
+      raw = await call(MEDIA_FIELDS);
+    } catch (err) {
+      if (err instanceof InstagramApiError && err.code === 100) raw = await call(MEDIA_FIELDS_BASIC);
+      else throw err;
+    }
+    const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
+    const num = (v: unknown) => (typeof v === 'number' ? v : null);
+    const items: InstagramMediaItem[] = (raw.data ?? [])
+      .filter((m) => typeof m.id === 'string' && m.id !== '')
+      .map((m) => ({
+        id: m.id as string,
+        caption: typeof m.caption === 'string' ? m.caption : null,
+        mediaType: str(m.media_type),
+        mediaProductType: str(m.media_product_type),
+        mediaUrl: str(m.media_url),
+        thumbnailUrl: str(m.thumbnail_url),
+        permalink: str(m.permalink),
+        timestamp: str(m.timestamp),
+        likeCount: num(m.like_count),
+        commentsCount: num(m.comments_count),
+        children: (m.children?.data ?? [])
+          .filter((c) => typeof c.id === 'string')
+          .map((c) => ({
+            id: c.id as string,
+            mediaType: str(c.media_type),
+            mediaUrl: str(c.media_url),
+            thumbnailUrl: str(c.thumbnail_url),
+          })),
+      }));
+    const after = raw.paging?.cursors?.after;
+    return { items, nextAfter: raw.paging?.next && after ? after : null };
   }
 
   // ---------------------------------------------------------------- Publicación
