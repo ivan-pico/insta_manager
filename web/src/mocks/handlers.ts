@@ -131,6 +131,14 @@ export const handlers = [
       if (!body.appSecret) details.push({ field: 'appSecret', message: 'Obligatorio.' });
       if (!body.accessToken) details.push({ field: 'accessToken', message: 'Obligatorio.' });
       if (details.length) return apiError(422, 'VALIDATION_ERROR', 'Revisa los campos marcados.', details);
+      const dup = db.accounts.find((a) => a.igUserId === body.igUserId);
+      if (dup)
+        return apiError(
+          409,
+          'ACCOUNT_DUPLICATE',
+          `Ya existe una cuenta con ese ID de Instagram («${dup.label}»). Una misma cuenta de Instagram solo puede darse de alta una vez.`,
+          [{ field: 'igUserId', message: `Ya está en uso por la cuenta «${dup.label}»` }],
+        );
       const account: Account = {
         id: nextId('acc'),
         label: body.label,
@@ -176,10 +184,29 @@ export const handlers = [
       return HttpResponse.json({ account });
     }),
   ),
+  http.get(
+    '/api/accounts/:id/usage',
+    authed(({ params }) => {
+      const id = params.id as string;
+      if (!findAccount(id)) return apiError(404, 'NOT_FOUND', 'Cuenta no encontrada.');
+      const posts = db.posts.filter((p) => p.accountId === id);
+      const media = db.media.filter((m) => m.accountId === id);
+      return HttpResponse.json({
+        pendingPosts: posts.filter((p) => ['draft', 'scheduled', 'publishing', 'failed'].includes(p.status)).length,
+        publishedPosts: posts.filter((p) => p.status === 'published').length,
+        totalPosts: posts.length,
+        mediaCount: media.length,
+        mediaSizeBytes: media.reduce((n, m) => n + m.sizeBytes, 0),
+        instagramMediaCount: db.instagramMedia.filter((m) => m.accountId === id).length,
+      });
+    }),
+  ),
   http.delete(
     '/api/accounts/:id',
     authed(({ params }) => {
       db.accounts = db.accounts.filter((a) => a.id !== params.id);
+      db.posts = db.posts.filter((p) => p.accountId !== params.id);
+      db.media = db.media.filter((m) => m.accountId !== params.id);
       return new HttpResponse(null, { status: 204 });
     }),
   ),
@@ -264,6 +291,7 @@ export const handlers = [
     authed(async ({ request }) => {
       const form = await request.formData();
       const file = form.get('file');
+      const accountId = form.get('accountId');
       if (!(file instanceof File)) return apiError(400, 'UNSUPPORTED_MEDIA', 'Falta el archivo.');
       const kind = kindFromMime(file.type);
       if (!kind || !['image/jpeg', 'video/mp4', 'video/quicktime'].includes(file.type))
@@ -277,7 +305,7 @@ export const handlers = [
       }
       const media: Media = {
         id: nextId('med'),
-        accountId: null,
+        accountId: typeof accountId === 'string' && accountId ? accountId : null,
         kind,
         mimeType: file.type,
         sizeBytes: file.size,
@@ -382,8 +410,18 @@ export const handlers = [
     authed(async ({ request }) => {
       const body = (await request.json()) as PostInput;
       const details = validatePost(body);
-      if (!findAccount(body.accountId)) details.push({ field: 'accountId', message: 'La cuenta no existe.' });
+      const owner = findAccount(body.accountId);
+      if (!owner) details.push({ field: 'accountId', message: 'La cuenta no existe.' });
+      body.mediaIds.forEach((id, i) => {
+        const m = db.media.find((x) => x.id === id);
+        if (m?.accountId && m.accountId !== body.accountId)
+          details.push({ field: `mediaIds.${i}`, message: 'El medio pertenece a otra cuenta' });
+      });
       if (details.length) return apiError(422, 'VALIDATION_ERROR', 'Revisa los campos marcados.', details);
+      if (owner && body.action !== 'draft' && (owner.status === 'error' || owner.status === 'unverified'))
+        return apiError(422, 'ACCOUNT_NOT_READY', 'La cuenta no está lista: pulsa «Probar conexión» en Cuentas.', [
+          { field: 'accountId', message: 'La cuenta no está lista' },
+        ]);
       const post: Post = {
         id: nextId('post'),
         accountId: body.accountId,

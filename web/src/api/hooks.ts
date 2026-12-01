@@ -7,6 +7,7 @@ export const queryKeys = {
   me: ['auth', 'me'] as const,
   accounts: ['accounts'] as const,
   publishingLimit: (id: string) => ['accounts', id, 'publishing-limit'] as const,
+  accountUsage: (id: string) => ['accounts', id, 'usage'] as const,
   posts: ['posts'] as const,
   postList: (filters: PostFilters) => ['posts', 'list', filters] as const,
   instagramMedia: (filters: object) => ['posts', 'instagram', filters] as const,
@@ -29,6 +30,18 @@ export function usePublishingLimit(accountId: string, enabled = true) {
     queryFn: () => accountsApi.publishingLimit(accountId),
     enabled,
     retry: false,
+  });
+}
+
+/** Publicaciones pendientes y medios que se perderían al borrar la cuenta (solo se consulta si `enabled`). */
+export function useAccountUsage(accountId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.accountUsage(accountId),
+    queryFn: () => accountsApi.usage(accountId),
+    enabled,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

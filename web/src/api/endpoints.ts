@@ -2,6 +2,7 @@ import { ApiError, absoluteUrl, apiRequest, ensureCsrfToken, notifyUnauthorized 
 import type {
   Account,
   AccountInput,
+  AccountUsage,
   CleanupPreview,
   CleanupResult,
   InstagramPost,
@@ -39,6 +40,7 @@ export const accountsApi = {
   syncMedia: (id: string) =>
     apiRequest<{ account: Account; sync: SyncResult }>(`/api/accounts/${id}/sync-media`, { method: 'POST' }),
   publishingLimit: (id: string) => apiRequest<PublishingLimit>(`/api/accounts/${id}/publishing-limit`),
+  usage: (id: string) => apiRequest<AccountUsage>(`/api/accounts/${id}/usage`),
 };
 
 // --- Publicaciones ---
@@ -86,9 +88,9 @@ export type UploadHandle = { promise: Promise<Media>; abort: () => void };
 
 /**
  * Sube un archivo con XMLHttpRequest para poder informar del progreso (0-100).
- * Campo multipart: `file`.
+ * Campos multipart: `accountId` (cuenta dueña del medio) y `file`.
  */
-export function uploadMedia(file: File, onProgress?: (percent: number) => void): UploadHandle {
+export function uploadMedia(file: File, onProgress?: (percent: number) => void, accountId?: string): UploadHandle {
   const xhr = new XMLHttpRequest();
   const promise = (async () => {
     const token = await ensureCsrfToken();
@@ -121,6 +123,8 @@ export function uploadMedia(file: File, onProgress?: (percent: number) => void):
       xhr.onerror = () => reject(new ApiError(0, 'NETWORK_ERROR', 'Error de red al subir el archivo.'));
       xhr.onabort = () => reject(new ApiError(0, 'ABORTED', 'Subida cancelada.'));
       const form = new FormData();
+      // El servidor liga el medio a la cuenta: solo esa cuenta podrá usarlo en publicaciones.
+      if (accountId) form.append('accountId', accountId);
       form.append('file', file);
       xhr.send(form);
     });

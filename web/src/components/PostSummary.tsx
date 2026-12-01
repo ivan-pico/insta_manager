@@ -11,7 +11,7 @@ export function captionPreview(caption: string, max = 80): string {
 }
 
 /** Elemento compacto de publicación para listas del panel. */
-export function PostSummary({ post, timezone }: { post: Post; timezone: string }) {
+export function PostSummary({ post, timezone, accountLabel }: { post: Post; timezone: string; accountLabel?: string }) {
   const date = postDate(post);
   return (
     <li
@@ -19,6 +19,11 @@ export function PostSummary({ post, timezone }: { post: Post; timezone: string }
       style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', padding: '6px 0' }}
     >
       <PostStatusBadge status={post.status} />
+      {accountLabel !== undefined && (
+        <strong className="small" data-testid={`account-tag-${post.id}`}>
+          {accountLabel}
+        </strong>
+      )}
       <span className="small muted">{date ? formatInTz(date, timezone) : 'Sin fecha'}</span>
       <span className="small muted">· {POST_TYPE_LABEL[post.type]}</span>
       <Link to={`/publicaciones/${post.id}`} style={{ flexBasis: '100%' }}>

@@ -24,7 +24,7 @@ function Section({ title, testId, children, action }: { title: string; testId: s
   );
 }
 
-function InstagramSummary({ post, timezone }: { post: InstagramPost; timezone: string }) {
+function InstagramSummary({ post, timezone, accountLabel }: { post: InstagramPost; timezone: string; accountLabel?: string }) {
   return (
     <li
       data-testid={`ig-summary-${post.id}`}
@@ -32,6 +32,11 @@ function InstagramSummary({ post, timezone }: { post: InstagramPost; timezone: s
     >
       <IgThumb post={post} size={32} />
       <InstagramBadge />
+      {accountLabel !== undefined && (
+        <strong className="small" data-testid={`account-tag-${post.id}`}>
+          {accountLabel}
+        </strong>
+      )}
       <span className="small muted">{post.publishedAt ? formatInTz(post.publishedAt, timezone) : 'Sin fecha'}</span>
       {post.permalink ? (
         <a href={post.permalink} target="_blank" rel="noreferrer" style={{ flexBasis: '100%' }}>
@@ -44,15 +49,29 @@ function InstagramSummary({ post, timezone }: { post: InstagramPost; timezone: s
   );
 }
 
-function PostList({ posts, timezone, empty }: { posts: (Post | InstagramPost)[]; timezone: string; empty: string }) {
+function PostList({
+  posts,
+  timezone,
+  empty,
+  accountName,
+  timezoneFor,
+}: {
+  posts: (Post | InstagramPost)[];
+  timezone: string;
+  empty: string;
+  /** Si se indica (vista «Todas las cuentas»), cada elemento muestra el nombre de su cuenta. */
+  accountName?: (accountId: string) => string;
+  /** Zona horaria de cada cuenta (en «Todas las cuentas» cada elemento usa la suya). */
+  timezoneFor?: (accountId: string) => string;
+}) {
   if (posts.length === 0) return <p className="muted small">{empty}</p>;
   return (
     <ul className={styles.postList}>
       {posts.map((p) =>
         p.source === 'instagram' ? (
-          <InstagramSummary key={p.id} post={p} timezone={timezone} />
+          <InstagramSummary key={p.id} post={p} timezone={timezoneFor?.(p.accountId) ?? timezone} accountLabel={accountName?.(p.accountId)} />
         ) : (
-          <PostSummary key={p.id} post={p} timezone={timezone} />
+          <PostSummary key={p.id} post={p} timezone={timezoneFor?.(p.accountId) ?? timezone} accountLabel={accountName?.(p.accountId)} />
         ),
       )}
     </ul>
@@ -60,9 +79,10 @@ function PostList({ posts, timezone, empty }: { posts: (Post | InstagramPost)[];
 }
 
 export function DashboardPage() {
-  const { accounts, activeAccount, activeAccountId, timezone, isLoading } = useActiveAccount();
-  const posts = usePosts({ accountId: activeAccountId ?? undefined }, Boolean(activeAccountId));
-  const igPosts = useInstagramPosts({ accountId: activeAccountId ?? undefined }, Boolean(activeAccountId));
+  const { accounts, activeAccount, viewAccountId, isAll, timezone, timezoneFor, accountName, isLoading } = useActiveAccount();
+  const posts = usePosts({ accountId: viewAccountId }, accounts.length > 0);
+  const igPosts = useInstagramPosts({ accountId: viewAccountId }, accounts.length > 0);
+  const nameOf = isAll ? accountName : undefined;
 
   const groups = useMemo(() => {
     const all = posts.data ?? [];
@@ -101,7 +121,7 @@ export function DashboardPage() {
   return (
     <>
       <div className="page-header">
-        <h1>Panel{activeAccount?.username ? ` · @${activeAccount.username}` : ''}</h1>
+        <h1>Panel{isAll ? ' · Todas las cuentas' : activeAccount?.username ? ` · @${activeAccount.username}` : ''}</h1>
         <Link to="/publicaciones/nueva" className="btn btn-primary" data-testid="dashboard-new-post">
           Nueva publicación
         </Link>
@@ -122,10 +142,10 @@ export function DashboardPage() {
               testId="dashboard-upcoming"
               action={<Link to="/calendario" className="small">Ver calendario</Link>}
             >
-              <PostList posts={groups.upcoming} timezone={timezone} empty="No hay publicaciones programadas." />
+              <PostList posts={groups.upcoming} timezone={timezone} accountName={nameOf} timezoneFor={isAll ? timezoneFor : undefined} empty="No hay publicaciones programadas." />
             </Section>
             <Section title="Últimas publicadas" testId="dashboard-published">
-              <PostList posts={groups.published} timezone={timezone} empty="Aún no se ha publicado nada. Si ya tienes publicaciones en Instagram, sincronízalas desde Cuentas." />
+              <PostList posts={groups.published} timezone={timezone} accountName={nameOf} timezoneFor={isAll ? timezoneFor : undefined} empty="Aún no se ha publicado nada. Si ya tienes publicaciones en Instagram, sincronízalas desde Cuentas." />
             </Section>
             <Section
               title="Errores recientes"
@@ -138,7 +158,7 @@ export function DashboardPage() {
                 ) : undefined
               }
             >
-              <PostList posts={groups.failed} timezone={timezone} empty="Sin errores. ¡Todo en orden!" />
+              <PostList posts={groups.failed} timezone={timezone} accountName={nameOf} timezoneFor={isAll ? timezoneFor : undefined} empty="Sin errores. ¡Todo en orden!" />
             </Section>
           </>
         )}
@@ -152,6 +172,11 @@ export function DashboardPage() {
                   <Avatar src={a.profilePictureUrl} alt={name} size={32} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <strong>{name}</strong>
+                    {a.pausedUntil && new Date(a.pausedUntil) > new Date() && (
+                      <div className="small" style={{ color: 'var(--c-warning)' }} data-testid={`dashboard-paused-${a.id}`}>
+                        En pausa hasta {formatInTz(a.pausedUntil, a.timezone)}
+                      </div>
+                    )}
                     {alert && (
                       <div className="small" style={{ color: alert.kind === 'error' ? 'var(--c-danger)' : 'var(--c-warning)' }}>
                         {alert.text}

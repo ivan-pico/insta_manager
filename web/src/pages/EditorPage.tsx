@@ -188,7 +188,7 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
             },
           })),
         );
-        const handle = uploadMedia(file, (progress) => updateItem(item.key, { progress }));
+        const handle = uploadMedia(file, (progress) => updateItem(item.key, { progress }), values.accountId);
         uploads.current.set(item.key, handle);
         handle.promise
           .then((m) =>
@@ -221,6 +221,21 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
       }
       return [...list, ...created];
     });
+  };
+
+  // Los medios pertenecen a la cuenta con la que se subieron: al cambiar de cuenta se quitan los de la anterior.
+  const dropForeignMedia = (accountId: string) => {
+    const foreign = items.filter((it) =>
+      it.status === 'uploading' ? true : Boolean(it.media?.accountId && it.media.accountId !== accountId),
+    );
+    if (foreign.length === 0) return;
+    foreign.forEach((it) => uploads.current.get(it.key)?.abort());
+    setItems((list) => list.filter((it) => !foreign.some((f) => f.key === it.key)));
+    setServerMediaError(
+      foreign.length === 1
+        ? 'Se ha quitado 1 archivo que se subió para otra cuenta. Vuelve a subirlo para la cuenta elegida.'
+        : `Se han quitado ${foreign.length} archivos que se subieron para otra cuenta. Vuelve a subirlos para la cuenta elegida.`,
+    );
   };
 
   const moveItem = (from: number, to: number) => {
@@ -321,6 +336,14 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
 
   const dateError = errors.date?.message ?? liveScheduleError ?? undefined;
   const busy = save.isPending;
+  // El servidor rechaza programar o publicar en cuentas sin verificar o en error (ACCOUNT_NOT_READY).
+  const accountName = account ? (account.username ? `@${account.username}` : account.label) : '';
+  const notReady =
+    account?.status === 'error'
+      ? `La cuenta «${accountName}» está en error${account.lastError ? ` (${account.lastError})` : ''}: pulsa «Probar conexión» en Cuentas.`
+      : account?.status === 'unverified'
+        ? `La cuenta «${accountName}» aún no está verificada: pulsa «Probar conexión» en Cuentas.`
+        : null;
   const len = captionLength(caption);
 
   return (
@@ -337,13 +360,18 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
           </div>
         )}
 
+        {notReady && (
+          <div className="alert alert-warning" role="alert" data-testid="editor-account-not-ready">
+            {notReady} Mientras tanto solo puedes guardar borradores. <Link to="/cuentas">Ir a Cuentas</Link>
+          </div>
+        )}
         <section className="card">
           <div className="form-grid">
             <Field label="Cuenta" htmlFor="post-account" error={errors.accountId?.message}>
               <select
                 className="select"
                 {...describedBy('post-account', { error: errors.accountId?.message })}
-                {...register('accountId')}
+                {...register('accountId', { onChange: (e: { target: { value: string } }) => dropForeignMedia(e.target.value) })}
                 data-testid="editor-account"
               >
                 {accounts.map((a) => (
@@ -519,10 +547,10 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
           <button type="button" className="btn" onClick={() => submit('draft')} disabled={busy} data-testid="editor-save-draft">
             {pendingAction === 'draft' ? 'Guardando…' : 'Guardar borrador'}
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => submit('schedule')} disabled={busy} data-testid="editor-schedule">
+          <button type="button" className="btn btn-primary" onClick={() => submit('schedule')} disabled={busy || Boolean(notReady)} data-testid="editor-schedule">
             {pendingAction === 'schedule' ? 'Programando…' : 'Programar'}
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => submit('publish_now')} disabled={busy} data-testid="editor-publish-now">
+          <button type="button" className="btn btn-primary" onClick={() => submit('publish_now')} disabled={busy || Boolean(notReady)} data-testid="editor-publish-now">
             {pendingAction === 'publish_now' ? 'Publicando…' : 'Publicar ahora'}
           </button>
         </div>

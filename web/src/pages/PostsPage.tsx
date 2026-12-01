@@ -12,7 +12,17 @@ import { endOfDayUtc, formatInTz, postDate, startOfDayUtc } from '../lib/dates';
 import { EDITABLE_STATUSES, POST_STATUSES, POST_STATUS_LABEL, POST_TYPE_LABEL } from '../lib/labels';
 import styles from './PostsPage.module.css';
 
-function PostRow({ post, timezone, onDelete }: { post: Post; timezone: string; onDelete: (p: Post) => void }) {
+function PostRow({
+  post,
+  timezone,
+  accountLabel,
+  onDelete,
+}: {
+  post: Post;
+  timezone: string;
+  accountLabel?: string;
+  onDelete: (p: Post) => void;
+}) {
   const toast = useToast();
   const cancel = usePostAction('cancel');
   const retry = usePostAction('retry');
@@ -37,6 +47,11 @@ function PostRow({ post, timezone, onDelete }: { post: Post; timezone: string; o
         {date ? formatInTz(date, timezone) : <span className="muted">Sin fecha</span>}
         {post.status === 'published' && <div className="small muted">Publicada</div>}
       </td>
+      {accountLabel !== undefined && (
+        <td data-label="Cuenta" data-testid={`post-account-${post.id}`}>
+          {accountLabel}
+        </td>
+      )}
       <td data-label="Tipo">{POST_TYPE_LABEL[post.type]}</td>
       <td data-label="Texto" className={styles.captionCell}>
         <Link to={`/publicaciones/${post.id}`}>{captionPreview(post.caption, 100)}</Link>
@@ -107,7 +122,7 @@ function PostRow({ post, timezone, onDelete }: { post: Post; timezone: string; o
   );
 }
 
-function InstagramRow({ post, timezone }: { post: InstagramPost; timezone: string }) {
+function InstagramRow({ post, timezone, accountLabel }: { post: InstagramPost; timezone: string; accountLabel?: string }) {
   return (
     <tr data-testid={`ig-row-${post.id}`} data-source="instagram">
       <td data-label="Estado">
@@ -117,6 +132,11 @@ function InstagramRow({ post, timezone }: { post: InstagramPost; timezone: strin
         {post.publishedAt ? formatInTz(post.publishedAt, timezone) : <span className="muted">Sin fecha</span>}
         <div className="small muted">Publicada</div>
       </td>
+      {accountLabel !== undefined && (
+        <td data-label="Cuenta" data-testid={`ig-account-${post.id}`}>
+          {accountLabel}
+        </td>
+      )}
       <td data-label="Tipo">{POST_TYPE_LABEL[post.type]}</td>
       <td data-label="Texto" className={styles.captionCell}>
         <div className="ig-cell">
@@ -144,7 +164,7 @@ function InstagramRow({ post, timezone }: { post: InstagramPost; timezone: strin
 }
 
 export function PostsPage() {
-  const { activeAccountId, activeAccount, timezone, accounts, isLoading } = useActiveAccount();
+  const { viewAccountId, isAll, activeAccount, timezone, timezoneFor, accountName, accounts, isLoading } = useActiveAccount();
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const remove = usePostAction('remove');
@@ -158,7 +178,7 @@ export function PostsPage() {
   const toDate = params.get('to') ?? '';
 
   const filters: PostFilters = {
-    accountId: activeAccountId ?? undefined,
+    accountId: viewAccountId,
     status,
     from: fromDate ? startOfDayUtc(fromDate, timezone) : undefined,
     to: toDate ? endOfDayUtc(toDate, timezone) : undefined,
@@ -166,10 +186,10 @@ export function PostsPage() {
   const showApp = source !== 'instagram';
   // Las de Instagram siempre están "publicadas": se ocultan si se filtra por otro estado.
   const showInstagram = source !== 'app' && (!status || status === 'published');
-  const posts = usePosts(filters, Boolean(activeAccountId) && showApp);
+  const posts = usePosts(filters, accounts.length > 0 && showApp);
   const igPosts = useInstagramPosts(
     { accountId: filters.accountId, from: filters.from, to: filters.to },
-    Boolean(activeAccountId) && showInstagram,
+    accounts.length > 0 && showInstagram,
   );
 
   const setFilter = (key: string, value: string) => {
@@ -187,7 +207,8 @@ export function PostsPage() {
   const pending = (showApp && posts.isPending) || (showInstagram && igPosts.isPending);
   const failedQuery = (showApp && posts.isError ? posts : null) ?? (showInstagram && igPosts.isError ? igPosts : null);
   const hasFilters = Boolean(status || fromDate || toDate || source);
-  const notSynced = showInstagram && Boolean(activeAccount) && !activeAccount?.lastSyncAt;
+  const notSynced =
+    showInstagram && (isAll ? accounts.some((a) => !a.lastSyncAt) : Boolean(activeAccount) && !activeAccount?.lastSyncAt);
 
   return (
     <>
@@ -290,11 +311,12 @@ export function PostsPage() {
       ) : (
         <div className={`card ${styles.tableCard}`}>
           <table className={`table ${styles.table}`} data-testid="posts-table">
-            <caption className="sr-only">Publicaciones de la cuenta activa</caption>
+            <caption className="sr-only">{isAll ? 'Publicaciones de todas las cuentas' : 'Publicaciones de la cuenta activa'}</caption>
             <thead>
               <tr>
                 <th scope="col">Estado</th>
-                <th scope="col">Fecha ({timezone})</th>
+                <th scope="col">Fecha{isAll ? '' : ` (${timezone})`}</th>
+                {isAll && <th scope="col">Cuenta</th>}
                 <th scope="col">Tipo</th>
                 <th scope="col">Texto</th>
                 <th scope="col">Acciones</th>
@@ -303,9 +325,20 @@ export function PostsPage() {
             <tbody>
               {items.map((it) =>
                 it.kind === 'app' ? (
-                  <PostRow key={it.post.id} post={it.post} timezone={timezone} onDelete={setToDelete} />
+                  <PostRow
+                    key={it.post.id}
+                    post={it.post}
+                    timezone={timezoneFor(it.post.accountId)}
+                    accountLabel={isAll ? accountName(it.post.accountId) : undefined}
+                    onDelete={setToDelete}
+                  />
                 ) : (
-                  <InstagramRow key={it.post.id} post={it.post} timezone={timezone} />
+                  <InstagramRow
+                    key={it.post.id}
+                    post={it.post}
+                    timezone={timezoneFor(it.post.accountId)}
+                    accountLabel={isAll ? accountName(it.post.accountId) : undefined}
+                  />
                 ),
               )}
             </tbody>

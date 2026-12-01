@@ -26,8 +26,21 @@ export type Account = {
   /** Última sincronización de publicaciones de Instagram (null = nunca). */
   lastSyncAt: string | null;
   lastSyncError: string | null;
+  /** Si es una fecha futura, el programador no publica en la cuenta (rate limit o cuota agotada). */
+  pausedUntil?: string | null;
+  pauseReason?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/** Lo que se perdería al borrar una cuenta (`GET /api/accounts/:id/usage`). */
+export type AccountUsage = {
+  pendingPosts: number;
+  publishedPosts: number;
+  totalPosts: number;
+  mediaCount: number;
+  mediaSizeBytes: number;
+  instagramMediaCount: number;
 };
 
 export type AccountInput = {
@@ -116,6 +129,8 @@ export type Post = {
   igMediaId: string | null;
   permalink: string | null;
   publishedAt: string | null;
+  /** Fecha en que se borró de Instagram desde la app (el estado sigue siendo `published`). */
+  deletedOnInstagramAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
