@@ -3,8 +3,9 @@ import { Link, useSearchParams } from 'react-router';
 import { useActiveAccount } from '../account/ActiveAccount';
 import { errorMessage } from '../api/client';
 import { useInstagramPosts, usePostAction, usePosts } from '../api/hooks';
-import type { InstagramPost, Post, PostFilters, PostStatus, SourceFilter } from '../api/types';
-import { IgThumb, InstagramBadge, igCaption } from '../components/InstagramPost';
+import type { Account, InstagramPost, Post, PostFilters, PostStatus, SourceFilter } from '../api/types';
+import { DeleteOnInstagramButton } from '../components/DeleteOnInstagram';
+import { IgThumb, InstagramBadge, igCaption, igThumb } from '../components/InstagramPost';
 import { captionPreview } from '../components/PostSummary';
 import { useToast } from '../components/Toast';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PostStatusBadge } from '../components/ui';
@@ -16,11 +17,13 @@ function PostRow({
   post,
   timezone,
   accountLabel,
+  account,
   onDelete,
 }: {
   post: Post;
   timezone: string;
   accountLabel?: string;
+  account?: Account;
   onDelete: (p: Post) => void;
 }) {
   const toast = useToast();
@@ -46,6 +49,11 @@ function PostRow({
       <td data-label="Fecha">
         {date ? formatInTz(date, timezone) : <span className="muted">Sin fecha</span>}
         {post.status === 'published' && <div className="small muted">Publicada</div>}
+        {post.deletedOnInstagramAt && (
+          <div className="small" style={{ color: 'var(--c-danger)' }} data-testid={`post-deleted-ig-${post.id}`}>
+            Borrada de Instagram el {formatInTz(post.deletedOnInstagramAt, timezone)}
+          </div>
+        )}
       </td>
       {accountLabel !== undefined && (
         <td data-label="Cuenta" data-testid={`post-account-${post.id}`}>
@@ -95,7 +103,20 @@ function PostRow({
               Reintentar
             </button>
           )}
-          {post.status === 'published' && post.permalink && (
+          {post.status === 'published' && !post.deletedOnInstagramAt && (
+            <DeleteOnInstagramButton
+              target={{
+                kind: 'posts',
+                id: post.id,
+                caption: post.caption,
+                date: post.publishedAt,
+                mediaId: post.mediaIds[0],
+              }}
+              account={account}
+              timezone={timezone}
+            />
+          )}
+          {post.status === 'published' && post.permalink && !post.deletedOnInstagramAt && (
             <a
               href={post.permalink}
               target="_blank"
@@ -122,7 +143,17 @@ function PostRow({
   );
 }
 
-function InstagramRow({ post, timezone, accountLabel }: { post: InstagramPost; timezone: string; accountLabel?: string }) {
+function InstagramRow({
+  post,
+  timezone,
+  accountLabel,
+  account,
+}: {
+  post: InstagramPost;
+  timezone: string;
+  accountLabel?: string;
+  account?: Account;
+}) {
   return (
     <tr data-testid={`ig-row-${post.id}`} data-source="instagram">
       <td data-label="Estado">
@@ -141,7 +172,9 @@ function InstagramRow({ post, timezone, accountLabel }: { post: InstagramPost; t
       <td data-label="Texto" className={styles.captionCell}>
         <div className="ig-cell">
           <IgThumb post={post} />
-          <span>{igCaption(post)}</span>
+          <Link to={`/instagram/${post.id}`} data-testid={`ig-detail-link-${post.id}`}>
+            {igCaption(post)}
+          </Link>
         </div>
       </td>
       <td data-label="Acciones">
@@ -157,6 +190,17 @@ function InstagramRow({ post, timezone, accountLabel }: { post: InstagramPost; t
               Ver en Instagram
             </a>
           )}
+          <DeleteOnInstagramButton
+            target={{
+              kind: 'instagram-media',
+              id: post.id,
+              caption: post.caption,
+              date: post.publishedAt,
+              thumbnailUrl: igThumb(post),
+            }}
+            account={account}
+            timezone={timezone}
+          />
         </div>
       </td>
     </tr>
@@ -330,6 +374,7 @@ export function PostsPage() {
                     post={it.post}
                     timezone={timezoneFor(it.post.accountId)}
                     accountLabel={isAll ? accountName(it.post.accountId) : undefined}
+                    account={accounts.find((a) => a.id === it.post.accountId)}
                     onDelete={setToDelete}
                   />
                 ) : (
@@ -338,6 +383,7 @@ export function PostsPage() {
                     post={it.post}
                     timezone={timezoneFor(it.post.accountId)}
                     accountLabel={isAll ? accountName(it.post.accountId) : undefined}
+                    account={accounts.find((a) => a.id === it.post.accountId)}
                   />
                 ),
               )}

@@ -1,4 +1,4 @@
-import type { Account, CleanupItem, InstagramPost, Media, Post, StorageInfo } from '../api/types';
+import type { Account, CleanupItem, IgComment, InstagramPost, Media, Post, StorageInfo } from '../api/types';
 
 /** Base de datos en memoria para la API simulada (desarrollo y tests). */
 export type MockDb = {
@@ -12,6 +12,8 @@ export type MockDb = {
   /** Publicaciones de Instagram ya sincronizadas y las que traería la próxima sincronización. */
   instagramMedia: InstagramPost[];
   instagramRemote: InstagramPost[];
+  /** Comentarios por origen: `instagram-media:<id>` o `posts:<id>`. */
+  comments: Record<string, IgComment[]>;
   /** Almacenamiento simulado y medios que la limpieza considera candidatos. */
   storage: StorageInfo;
   cleanupItems: CleanupItem[];
@@ -163,6 +165,7 @@ export function createSeed(): MockDb {
       reasons: [],
     },
     cleanupItems: [],
+    comments: {},
     // La cuota la fija Meta (p. ej. 50/24 h): se devuelve tal cual, nunca se asume 100.
     quota: { acc_1: { quotaUsage: 7, quotaTotal: 50 }, acc_2: { quotaUsage: 0, quotaTotal: 50 } },
     seq: 100,

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
+import { notFound } from '../errors.js';
 import { toInstagramMediaDto } from '../repos/instagram-media.js';
 import { toMediaDto } from '../repos/media.js';
 import { POST_STATUSES, toPostDto, type PostStatus } from '../repos/posts.js';
@@ -56,6 +57,13 @@ export async function postRoutes(app: FastifyInstance, ctx: AppContext, schedule
       to: q.to ? new Date(q.to).toISOString() : undefined,
     });
     return { media: rows.map(toInstagramMediaDto) };
+  });
+
+  app.get('/api/instagram-media/:id', async (request) => {
+    const { id } = parse(idParams, request.params);
+    const row = ctx.instagramMedia.get(id);
+    if (!row) throw notFound('Publicación de Instagram');
+    return { media: toInstagramMediaDto(row) };
   });
 
   app.get('/api/posts/:id', async (request) => {

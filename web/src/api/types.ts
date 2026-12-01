@@ -194,3 +194,27 @@ export type ValidationDetail = { field: string; message: string };
 export type ApiErrorBody = {
   error: { code: string; message: string; details?: ValidationDetail[] };
 };
+
+/** Comentario de una publicación de Instagram (con sus respuestas). */
+export type IgComment = {
+  id: string;
+  text: string;
+  username: string | null;
+  timestamp: string | null;
+  likeCount: number | null;
+  hidden: boolean;
+  replies: IgComment[];
+};
+
+export type CommentsPage = { comments: IgComment[]; nextAfter: string | null };
+
+/** De dónde cuelgan los comentarios: una publicación sincronizada o un post publicado desde la app. */
+export type CommentSource = { kind: 'instagram-media' | 'posts'; id: string };
+
+export type DeleteOnInstagramResult = {
+  deleted: true;
+  igMediaId: string;
+  via: 'DELETE' | 'POST';
+  alreadyGone: boolean;
+  postIds: string[];
+};

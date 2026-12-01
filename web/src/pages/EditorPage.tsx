@@ -8,6 +8,8 @@ import { ApiError, errorMessage } from '../api/client';
 import { uploadMedia, type UploadHandle } from '../api/endpoints';
 import { usePost, useSavePost } from '../api/hooks';
 import type { Account, Media, Post, PostAction, PostInput, PostType } from '../api/types';
+import { CommentsPanel } from '../components/CommentsPanel';
+import { DeleteOnInstagramButton, DeleteUnsupportedNote } from '../components/DeleteOnInstagram';
 import { useToast } from '../components/Toast';
 import { ConfirmDialog, EmptyState, ErrorState, Field, LoadingState, PostStatusBadge, describedBy } from '../components/ui';
 import { browserTimezone, DEFAULT_TIMEZONE, formatInTz, utcToZonedInputs, zonedInputsToUtc } from '../lib/dates';
@@ -590,21 +592,38 @@ function PostEditor({ post, media, accounts, defaultAccountId }: EditorProps) {
   );
 }
 
-function ReadOnlyPost({ post, media, timezone }: { post: Post; media: Media[]; timezone: string }) {
+function ReadOnlyPost({ post, media, timezone, account }: { post: Post; media: Media[]; timezone: string; account?: Account }) {
+  const published = post.status === 'published' && Boolean(post.igMediaId);
   return (
+    <>
     <div className="card" data-testid="post-readonly">
       <p>
         <PostStatusBadge status={post.status} /> · {POST_TYPE_LABEL[post.type]}
       </p>
       <p className="muted small">Esta publicación ya no se puede editar.</p>
       {post.publishedAt && <p>Publicada el {formatInTz(post.publishedAt, timezone)}.</p>}
+      {post.deletedOnInstagramAt && (
+        <div className="alert alert-warning" role="status" data-testid="post-deleted-on-instagram">
+          Esta publicación se borró de Instagram el {formatInTz(post.deletedOnInstagramAt, timezone)}. Aquí solo queda el historial.
+        </div>
+      )}
       {!post.publishedAt && post.scheduledAt && <p>Programada para el {formatInTz(post.scheduledAt, timezone)}.</p>}
-      {post.permalink && (
+      {post.permalink && !post.deletedOnInstagramAt && (
         <p>
           <a href={post.permalink} target="_blank" rel="noreferrer">
             Ver en Instagram
           </a>
         </p>
+      )}
+      {published && !post.deletedOnInstagramAt && (
+        <>
+          <DeleteOnInstagramButton
+            target={{ kind: 'posts', id: post.id, caption: post.caption, date: post.publishedAt, mediaId: post.mediaIds[0] }}
+            account={account}
+            timezone={timezone}
+          />
+          <DeleteUnsupportedNote account={account} />
+        </>
       )}
       <p style={{ whiteSpace: 'pre-wrap' }}>{post.caption || <span className="muted">(sin texto)</span>}</p>
       <div className={styles.readonlyMedia}>
@@ -622,6 +641,8 @@ function ReadOnlyPost({ post, media, timezone }: { post: Post; media: Media[]; t
         )}
       </div>
     </div>
+    {published && !post.deletedOnInstagramAt && <CommentsPanel source={{ kind: 'posts', id: post.id }} timezone={timezone} />}
+    </>
   );
 }
 
@@ -648,6 +669,7 @@ export function EditorPage() {
         post={postQuery.data.post}
         media={postQuery.data.media}
         timezone={accounts.find((a) => a.id === postQuery.data.post.accountId)?.timezone ?? timezone}
+        account={accounts.find((a) => a.id === postQuery.data.post.accountId)}
       />
     );
   else

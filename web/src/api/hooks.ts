@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchMe } from './client';
-import { accountsApi, instagramMediaApi, postsApi, storageApi } from './endpoints';
-import type { AccountInput, Post, PostFilters, PostInput } from './types';
+import { accountsApi, commentsApi, instagramMediaApi, mediaApi, postsApi, storageApi } from './endpoints';
+import type { AccountInput, CommentSource, Post, PostFilters, PostInput } from './types';
 
 export const queryKeys = {
   me: ['auth', 'me'] as const,
@@ -12,6 +12,8 @@ export const queryKeys = {
   postList: (filters: PostFilters) => ['posts', 'list', filters] as const,
   instagramMedia: (filters: object) => ['posts', 'instagram', filters] as const,
   post: (id: string) => ['posts', 'detail', id] as const,
+  comments: (src: CommentSource) => ['comments', src.kind, src.id] as const,
+  media: (id: string) => ['media', id] as const,
   storage: ['storage'] as const,
   cleanupPreview: (days: number) => ['storage', 'cleanup-preview', days] as const,
 };
@@ -61,6 +63,15 @@ export function useInstagramPosts(filters: { accountId?: string; from?: string; 
     queryKey: queryKeys.instagramMedia(filters),
     queryFn: () => instagramMediaApi.list(filters),
     enabled,
+  });
+}
+
+/** Una publicación sincronizada de Instagram por su id. */
+export function useInstagramPost(id: string | undefined) {
+  return useQuery({
+    queryKey: ['posts', 'instagram-detail', id ?? ''] as const,
+    queryFn: () => instagramMediaApi.get(id as string),
+    enabled: Boolean(id),
   });
 }
 
@@ -161,4 +172,56 @@ export function useCleanup() {
       void qc.invalidateQueries({ queryKey: queryKeys.posts });
     },
   });
+}
+
+/** Borra una publicación en Instagram (sincronizada o creada en la app) y refresca los listados. */
+export function useDeleteOnInstagram() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id }: { kind: 'instagram-media' | 'posts'; id: string }) =>
+      kind === 'posts' ? postsApi.deleteOnInstagram(id) : instagramMediaApi.remove(id),
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.posts }),
+  });
+}
+
+/** Miniatura de un medio de la app (solo se consulta si `enabled`). */
+export function useMedia(id: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.media(id ?? ''),
+    queryFn: () => mediaApi.get(id as string),
+    enabled: enabled && Boolean(id),
+    retry: false,
+  });
+}
+
+/** Comentarios de una publicación, paginados por cursor. */
+export function useComments(src: CommentSource, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.comments(src),
+    queryFn: ({ pageParam }) => commentsApi.list(src, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextAfter,
+    enabled,
+    retry: false,
+    staleTime: 15_000,
+  });
+}
+
+export function useCommentAction(src: CommentSource) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.comments(src) });
+  return {
+    reply: useMutation({
+      mutationFn: ({ commentId, message }: { commentId: string; message: string }) => commentsApi.reply(src, commentId, message),
+      onSuccess: refresh,
+    }),
+    setHidden: useMutation({
+      mutationFn: ({ commentId, hidden }: { commentId: string; hidden: boolean }) => commentsApi.setHidden(src, commentId, hidden),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (commentId: string) => commentsApi.remove(src, commentId),
+      onSuccess: refresh,
+    }),
+  };
 }

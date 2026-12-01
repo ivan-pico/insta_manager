@@ -5,6 +5,9 @@ import type {
   AccountUsage,
   CleanupPreview,
   CleanupResult,
+  CommentSource,
+  CommentsPage,
+  DeleteOnInstagramResult,
   InstagramPost,
   SyncResult,
   Media,
@@ -58,6 +61,12 @@ export const postsApi = {
     apiRequest<{ post: Post }>(`/api/posts/${id}/publish`, { method: 'POST' }).then((r) => r.post),
   cancel: (id: string) =>
     apiRequest<{ post: Post }>(`/api/posts/${id}/cancel`, { method: 'POST' }).then((r) => r.post),
+  /** Borra la publicación en Instagram (irreversible). Solo cuentas con Facebook Login. */
+  deleteOnInstagram: (id: string) =>
+    apiRequest<DeleteOnInstagramResult & { post: Post }>(`/api/posts/${id}/delete-on-instagram`, {
+      method: 'POST',
+      body: { confirm: 'BORRAR' },
+    }),
   retry: (id: string) =>
     apiRequest<{ post: Post }>(`/api/posts/${id}/retry`, { method: 'POST' }).then((r) => r.post),
   remove: (id: string) => apiRequest<void>(`/api/posts/${id}`, { method: 'DELETE' }),
@@ -65,8 +74,25 @@ export const postsApi = {
 
 // --- Publicaciones ya existentes en Instagram (solo lectura) ---
 export const instagramMediaApi = {
+  get: (id: string) => apiRequest<{ media: InstagramPost }>(`/api/instagram-media/${id}`).then((r) => r.media),
   list: (filters: { accountId?: string; from?: string; to?: string }) =>
     apiRequest<{ media: InstagramPost[] }>('/api/instagram-media', { query: filters }).then((r) => r.media),
+  /** Borra la publicación en Instagram (irreversible). Solo cuentas con Facebook Login. */
+  remove: (id: string) =>
+    apiRequest<DeleteOnInstagramResult>(`/api/instagram-media/${id}`, { method: 'DELETE', body: { confirm: 'BORRAR' } }),
+};
+
+// --- Comentarios de una publicación ---
+const commentsBase = (src: CommentSource) => `/api/${src.kind}/${src.id}/comments`;
+export const commentsApi = {
+  list: (src: CommentSource, after?: string | null) =>
+    apiRequest<CommentsPage>(commentsBase(src), { query: { after: after ?? undefined } }),
+  reply: (src: CommentSource, commentId: string, message: string) =>
+    apiRequest<{ id: string }>(`${commentsBase(src)}/${commentId}/replies`, { method: 'POST', body: { message } }),
+  setHidden: (src: CommentSource, commentId: string, hidden: boolean) =>
+    apiRequest<{ id: string; hidden: boolean }>(`${commentsBase(src)}/${commentId}`, { method: 'PATCH', body: { hidden } }),
+  remove: (src: CommentSource, commentId: string) =>
+    apiRequest<void>(`${commentsBase(src)}/${commentId}`, { method: 'DELETE' }),
 };
 
 // --- Medios ---

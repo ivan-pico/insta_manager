@@ -106,6 +106,8 @@ type ConfirmDialogProps = {
   cancelLabel?: string;
   danger?: boolean;
   busy?: boolean;
+  /** Deshabilita el botón de confirmar (p. ej. hasta escribir una palabra de seguridad). */
+  acceptDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   testId?: string;
@@ -119,6 +121,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancelar',
   danger,
   busy,
+  acceptDisabled,
   onConfirm,
   onCancel,
   testId = 'confirm-dialog',
@@ -126,20 +129,26 @@ export function ConfirmDialog({
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<Element | null>(null);
+  // `onCancel` suele cambiar en cada render: se guarda en una ref para que el efecto (y el foco en «Cancelar»)
+  // solo se ejecute al abrir el diálogo y no le quite el foco a los campos de texto del contenido.
+  const onCancelRef = useRef(onCancel);
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  });
 
   useEffect(() => {
     if (!open) return;
     previousFocus.current = document.activeElement;
     cancelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape') onCancelRef.current();
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
       if (previousFocus.current instanceof HTMLElement) previousFocus.current.focus();
     };
-  }, [open, onCancel]);
+  }, [open]);
 
   if (!open) return null;
   return (
@@ -155,7 +164,7 @@ export function ConfirmDialog({
             type="button"
             className={danger ? 'btn btn-danger-solid' : 'btn btn-primary'}
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || acceptDisabled}
             data-testid="confirm-accept"
           >
             {busy ? 'Procesando…' : confirmLabel}
