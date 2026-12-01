@@ -43,7 +43,7 @@ export function notifyUnauthorized(): void {
 const NO_REDIRECT_ON_401 = ['/api/auth/login', '/api/auth/me', '/api/auth/password'];
 
 export async function parseError(res: Response): Promise<ApiError> {
-  let body: Partial<ApiErrorBody> | null = null;
+  let body: Partial<ApiErrorBody> | null;
   try {
     body = (await res.json()) as Partial<ApiErrorBody>;
   } catch {

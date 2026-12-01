@@ -23,6 +23,9 @@ export type Account = {
   apiMode: ApiMode;
   status: AccountStatus;
   lastError: string | null;
+  /** Última sincronización de publicaciones de Instagram (null = nunca). */
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -93,6 +96,8 @@ export type PostAction = 'draft' | 'schedule' | 'publish_now';
 
 export type Post = {
   id: string;
+  /** Creada desde la app. */
+  source?: 'app';
   accountId: string;
   type: PostType;
   caption: string;
@@ -113,6 +118,38 @@ export type Post = {
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/** Publicación que ya existía en el perfil de Instagram (solo lectura). */
+export type InstagramPost = {
+  id: string;
+  source: 'instagram';
+  accountId: string;
+  igMediaId: string;
+  type: PostType;
+  mediaType: string | null;
+  mediaProductType: string | null;
+  caption: string;
+  permalink: string | null;
+  mediaUrl: string | null;
+  thumbnailUrl: string | null;
+  children: { id: string; mediaType: string | null; mediaUrl: string | null; thumbnailUrl: string | null }[];
+  likeCount: number | null;
+  commentsCount: number | null;
+  status: 'published';
+  publishedAt: string | null;
+  syncedAt: string;
+};
+
+export type SourceFilter = 'app' | 'instagram';
+
+export type SyncResult = {
+  fetched: number;
+  created: number;
+  updated: number;
+  linked: number;
+  stopped: 'complete' | 'known' | 'limit' | 'rate_limited' | 'error';
+  error: string | null;
 };
 
 export type PostInput = {

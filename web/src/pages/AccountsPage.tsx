@@ -1,7 +1,7 @@
 import { differenceInCalendarDays } from 'date-fns';
 import { useState } from 'react';
 import { errorMessage } from '../api/client';
-import { useAccountAction, useAccounts, usePublishingLimit } from '../api/hooks';
+import { useAccountAction, useAccounts, usePublishingLimit, useSyncMedia } from '../api/hooks';
 import type { Account } from '../api/types';
 import { useToast } from '../components/Toast';
 import {
@@ -66,6 +66,7 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
   const verify = useAccountAction('verify');
   const refresh = useAccountAction('refreshToken');
   const remove = useAccountAction('remove');
+  const sync = useSyncMedia();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const alert = tokenAlert(account);
   const name = account.username ? `@${account.username}` : account.label;
@@ -77,6 +78,16 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
     try {
       await action.mutateAsync(account.id);
       toast.success(ok);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const runSync = async () => {
+    try {
+      const { sync: res } = await sync.mutateAsync(account.id);
+      if (res.stopped === 'rate_limited') toast.error('Instagram ha limitado las peticiones; se reintentará más tarde.');
+      else toast.success(`Sincronizado: ${res.created} nuevas, ${res.updated} actualizadas.`);
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -113,6 +124,20 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
         <p className="small muted">Aún no se ha comprobado la conexión. Pulsa «Probar conexión».</p>
       )}
       <Quota account={account} />
+      {account.hasAccessToken && (
+        <div className="small" data-testid={`account-sync-${account.id}`}>
+          <p className="muted" style={{ margin: '4px 0' }}>
+            {account.lastSyncAt
+              ? `Publicaciones de Instagram sincronizadas: ${formatInTz(account.lastSyncAt, account.timezone)}`
+              : 'Las publicaciones que ya tienes en Instagram aún no se han sincronizado.'}
+          </p>
+          {account.lastSyncError && (
+            <p role="alert" style={{ margin: '4px 0', color: 'var(--c-danger)' }} data-testid={`account-sync-error-${account.id}`}>
+              Error de sincronización: {account.lastSyncError}
+            </p>
+          )}
+        </div>
+      )}
       <div className="btn-row">
         <button
           type="button"
@@ -122,6 +147,15 @@ function AccountCard({ account, onEdit }: { account: Account; onEdit: () => void
           data-testid={`account-verify-${account.id}`}
         >
           {verify.isPending ? 'Probando…' : 'Probar conexión'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => void runSync()}
+          disabled={!account.hasAccessToken || sync.isPending}
+          data-testid={`account-sync-btn-${account.id}`}
+        >
+          {sync.isPending ? 'Sincronizando…' : 'Sincronizar publicaciones'}
         </button>
         <button
           type="button"

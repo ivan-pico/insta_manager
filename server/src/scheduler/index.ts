@@ -3,6 +3,7 @@ import { describeError, isTransientError } from '../instagram/errors.js';
 import { mediaPublicUrl } from '../repos/media.js';
 import { parseCollaborators, type PostWithMedia } from '../repos/posts.js';
 import { AccountsService } from '../services/accounts.js';
+import { SyncService } from '../services/sync.js';
 
 export type SchedulerOptions = {
   /** Intervalo del bucle principal (30 s por defecto). */
@@ -36,6 +37,9 @@ class PublishPreconditionError extends Error {}
 export class Scheduler {
   private readonly opts: Required<SchedulerOptions>;
   private readonly accountsService: AccountsService;
+  private readonly syncService: SyncService;
+  private syncTimer: NodeJS.Timeout | null = null;
+  private readonly syncs = new Set<Promise<unknown>>();
   private timer: NodeJS.Timeout | null = null;
   private tokenTimer: NodeJS.Timeout | null = null;
   private ticking: Promise<number> | null = null;
@@ -47,6 +51,7 @@ export class Scheduler {
   ) {
     this.opts = { ...DEFAULTS, ...opts };
     this.accountsService = new AccountsService(ctx);
+    this.syncService = new SyncService(ctx);
   }
 
   start(): void {
@@ -56,6 +61,12 @@ export class Scheduler {
     this.timer.unref();
     this.tokenTimer = setInterval(() => void this.refreshTokens(), this.opts.tokenRefreshIntervalMs);
     this.tokenTimer.unref();
+    const syncMs = this.ctx.config.IG_SYNC_INTERVAL_MIN * 60_000;
+    if (syncMs > 0) {
+      this.syncTimer = setInterval(() => void this.syncAllAccounts(), syncMs);
+      this.syncTimer.unref();
+      void this.syncAllAccounts();
+    }
     void this.tick();
     void this.refreshTokens();
     this.ctx.logger.info({ intervalMs: this.opts.intervalMs }, 'Programador iniciado');
@@ -65,6 +76,8 @@ export class Scheduler {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     if (this.tokenTimer) clearInterval(this.tokenTimer);
+    if (this.syncTimer) clearInterval(this.syncTimer);
+    this.syncTimer = null;
     this.timer = null;
     this.tokenTimer = null;
     await this.idle();
@@ -72,8 +85,8 @@ export class Scheduler {
 
   /** Espera a que terminen el tick y las publicaciones en curso (útil en tests). */
   async idle(): Promise<void> {
-    while (this.ticking || this.inFlight.size > 0) {
-      await Promise.allSettled([this.ticking, ...this.inFlight.values()]);
+    while (this.ticking || this.inFlight.size > 0 || this.syncs.size > 0) {
+      await Promise.allSettled([this.ticking, ...this.inFlight.values(), ...this.syncs]);
     }
   }
 
@@ -164,6 +177,7 @@ export class Scheduler {
         locked_at: null,
       });
       log.info({ igMediaId: result.mediaId }, 'Publicación completada');
+      this.trackSync(this.syncAfterPublish(account.id));
     } catch (err) {
       this.handleFailure(post, err);
     }
@@ -221,6 +235,37 @@ export class Scheduler {
     }
     if (stuck.length > 0) this.ctx.logger.warn({ count: stuck.length }, 'Publicaciones atascadas recuperadas');
     return stuck.length;
+  }
+
+  private trackSync(p: Promise<unknown>): void {
+    this.syncs.add(p);
+    void p.finally(() => this.syncs.delete(p));
+  }
+
+  /** Sincronización de una cuenta tras publicar con éxito (no bloquea ni propaga errores). */
+  private async syncAfterPublish(accountId: string): Promise<void> {
+    if (this.ctx.config.IG_SYNC_INTERVAL_MIN <= 0 || this.syncService.isRunning(accountId)) return;
+    try {
+      await this.syncService.syncAccount(accountId);
+    } catch (err) {
+      this.ctx.logger.warn({ accountId, err: describeError(err) }, 'No se pudo sincronizar tras publicar');
+    }
+  }
+
+  /** Tarea periódica: sincroniza las cuentas con estado ok. Nunca lanza. */
+  syncAllAccounts(): Promise<{ synced: number; failed: number }> {
+    const p = this.syncService.syncAll().then(
+      (res) => {
+        if (res.synced || res.failed) this.ctx.logger.info(res, 'Sincronización de publicaciones de Instagram');
+        return res;
+      },
+      (err) => {
+        this.ctx.logger.error({ err }, 'Error en la sincronización periódica');
+        return { synced: 0, failed: 0 };
+      },
+    );
+    this.trackSync(p);
+    return p;
   }
 
   async refreshTokens(): Promise<void> {

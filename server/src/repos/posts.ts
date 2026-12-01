@@ -40,6 +40,8 @@ export type PostRow = {
 
 export type PostDto = {
   id: string;
+  /** Origen: creada desde la app (siempre "app" en este endpoint). */
+  source: 'app';
   accountId: string;
   type: PostType;
   caption: string;
@@ -65,6 +67,7 @@ export type PostWithMedia = PostRow & { media_ids: string[] };
 export function toPostDto(row: PostWithMedia): PostDto {
   return {
     id: row.id,
+    source: 'app',
     accountId: row.account_id,
     type: row.type,
     caption: row.caption,

@@ -4,6 +4,8 @@ import type {
   AccountInput,
   CleanupPreview,
   CleanupResult,
+  InstagramPost,
+  SyncResult,
   Media,
   Post,
   PostFilters,
@@ -34,6 +36,8 @@ export const accountsApi = {
     apiRequest<{ account: Account }>(`/api/accounts/${id}/verify`, { method: 'POST' }).then((r) => r.account),
   refreshToken: (id: string) =>
     apiRequest<{ account: Account }>(`/api/accounts/${id}/refresh-token`, { method: 'POST' }).then((r) => r.account),
+  syncMedia: (id: string) =>
+    apiRequest<{ account: Account; sync: SyncResult }>(`/api/accounts/${id}/sync-media`, { method: 'POST' }),
   publishingLimit: (id: string) => apiRequest<PublishingLimit>(`/api/accounts/${id}/publishing-limit`),
 };
 
@@ -55,6 +59,12 @@ export const postsApi = {
   retry: (id: string) =>
     apiRequest<{ post: Post }>(`/api/posts/${id}/retry`, { method: 'POST' }).then((r) => r.post),
   remove: (id: string) => apiRequest<void>(`/api/posts/${id}`, { method: 'DELETE' }),
+};
+
+// --- Publicaciones ya existentes en Instagram (solo lectura) ---
+export const instagramMediaApi = {
+  list: (filters: { accountId?: string; from?: string; to?: string }) =>
+    apiRequest<{ media: InstagramPost[] }>('/api/instagram-media', { query: filters }).then((r) => r.media),
 };
 
 // --- Medios ---
@@ -91,7 +101,7 @@ export function uploadMedia(file: File, onProgress?: (percent: number) => void):
         if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
       };
       xhr.onload = () => {
-        let body: unknown = null;
+        let body: unknown;
         try {
           body = xhr.responseText ? JSON.parse(xhr.responseText) : null;
         } catch {

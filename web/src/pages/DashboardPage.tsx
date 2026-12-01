@@ -1,8 +1,10 @@
 import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useActiveAccount } from '../account/ActiveAccount';
-import { usePosts } from '../api/hooks';
-import type { Post } from '../api/types';
+import { useInstagramPosts, usePosts } from '../api/hooks';
+import type { InstagramPost, Post } from '../api/types';
+import { IgThumb, InstagramBadge, igCaption } from '../components/InstagramPost';
+import { formatInTz } from '../lib/dates';
 import { PostSummary } from '../components/PostSummary';
 import { AccountStatusBadge, Avatar, EmptyState, ErrorState, LoadingState } from '../components/ui';
 import { tokenAlert } from './AccountsPage';
@@ -22,13 +24,37 @@ function Section({ title, testId, children, action }: { title: string; testId: s
   );
 }
 
-function PostList({ posts, timezone, empty }: { posts: Post[]; timezone: string; empty: string }) {
+function InstagramSummary({ post, timezone }: { post: InstagramPost; timezone: string }) {
+  return (
+    <li
+      data-testid={`ig-summary-${post.id}`}
+      style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 0' }}
+    >
+      <IgThumb post={post} size={32} />
+      <InstagramBadge />
+      <span className="small muted">{post.publishedAt ? formatInTz(post.publishedAt, timezone) : 'Sin fecha'}</span>
+      {post.permalink ? (
+        <a href={post.permalink} target="_blank" rel="noreferrer" style={{ flexBasis: '100%' }}>
+          {igCaption(post, 80)}
+        </a>
+      ) : (
+        <span style={{ flexBasis: '100%' }}>{igCaption(post, 80)}</span>
+      )}
+    </li>
+  );
+}
+
+function PostList({ posts, timezone, empty }: { posts: (Post | InstagramPost)[]; timezone: string; empty: string }) {
   if (posts.length === 0) return <p className="muted small">{empty}</p>;
   return (
     <ul className={styles.postList}>
-      {posts.map((p) => (
-        <PostSummary key={p.id} post={p} timezone={timezone} />
-      ))}
+      {posts.map((p) =>
+        p.source === 'instagram' ? (
+          <InstagramSummary key={p.id} post={p} timezone={timezone} />
+        ) : (
+          <PostSummary key={p.id} post={p} timezone={timezone} />
+        ),
+      )}
     </ul>
   );
 }
@@ -36,6 +62,7 @@ function PostList({ posts, timezone, empty }: { posts: Post[]; timezone: string;
 export function DashboardPage() {
   const { accounts, activeAccount, activeAccountId, timezone, isLoading } = useActiveAccount();
   const posts = usePosts({ accountId: activeAccountId ?? undefined }, Boolean(activeAccountId));
+  const igPosts = useInstagramPosts({ accountId: activeAccountId ?? undefined }, Boolean(activeAccountId));
 
   const groups = useMemo(() => {
     const all = posts.data ?? [];
@@ -44,8 +71,7 @@ export function DashboardPage() {
       .filter((p) => p.status === 'scheduled' && p.scheduledAt && p.scheduledAt >= nowIso)
       .sort((a, b) => (a.scheduledAt ?? '').localeCompare(b.scheduledAt ?? ''))
       .slice(0, LIMIT);
-    const published = all
-      .filter((p) => p.status === 'published')
+    const published = [...all.filter((p) => p.status === 'published'), ...(igPosts.data ?? [])]
       .sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''))
       .slice(0, LIMIT);
     const failed = all
@@ -53,7 +79,7 @@ export function DashboardPage() {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, LIMIT);
     return { upcoming, published, failed };
-  }, [posts.data]);
+  }, [posts.data, igPosts.data]);
 
   if (isLoading) return <LoadingState />;
 
@@ -99,7 +125,7 @@ export function DashboardPage() {
               <PostList posts={groups.upcoming} timezone={timezone} empty="No hay publicaciones programadas." />
             </Section>
             <Section title="Últimas publicadas" testId="dashboard-published">
-              <PostList posts={groups.published} timezone={timezone} empty="Aún no se ha publicado nada." />
+              <PostList posts={groups.published} timezone={timezone} empty="Aún no se ha publicado nada. Si ya tienes publicaciones en Instagram, sincronízalas desde Cuentas." />
             </Section>
             <Section
               title="Errores recientes"

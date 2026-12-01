@@ -1,4 +1,4 @@
-import type { Account, CleanupItem, Media, Post, StorageInfo } from '../api/types';
+import type { Account, CleanupItem, InstagramPost, Media, Post, StorageInfo } from '../api/types';
 
 /** Base de datos en memoria para la API simulada (desarrollo y tests). */
 export type MockDb = {
@@ -9,6 +9,9 @@ export type MockDb = {
   secrets: Record<string, { appSecret: string; accessToken: string }>;
   media: Media[];
   posts: Post[];
+  /** Publicaciones de Instagram ya sincronizadas y las que traería la próxima sincronización. */
+  instagramMedia: InstagramPost[];
+  instagramRemote: InstagramPost[];
   /** Almacenamiento simulado y medios que la limpieza considera candidatos. */
   storage: StorageInfo;
   cleanupItems: CleanupItem[];
@@ -26,6 +29,28 @@ function placeholder(color: string, text: string, w = 1080, h = 1080): string {
 const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 const H = 60 * 60 * 1000;
 const D = 24 * H;
+
+function igPost(id: string, caption: string, publishedAt: string, color: string): InstagramPost {
+  return {
+    id,
+    source: 'instagram',
+    accountId: 'acc_1',
+    igMediaId: `${id}_media`,
+    type: 'image',
+    mediaType: 'IMAGE',
+    mediaProductType: 'FEED',
+    caption,
+    permalink: `https://www.instagram.com/p/${id}/`,
+    mediaUrl: placeholder(color, id),
+    thumbnailUrl: placeholder(color, id, 200, 200),
+    children: [],
+    likeCount: 3,
+    commentsCount: 1,
+    status: 'published',
+    publishedAt,
+    syncedAt: new Date().toISOString(),
+  };
+}
 
 export function createSeed(): MockDb {
   const created = iso(-30 * D);
@@ -45,6 +70,8 @@ export function createSeed(): MockDb {
       apiMode: 'instagram_login',
       status: 'ok',
       lastError: null,
+      lastSyncAt: null,
+      lastSyncError: null,
       createdAt: created,
       updatedAt: created,
     },
@@ -63,6 +90,8 @@ export function createSeed(): MockDb {
       apiMode: 'instagram_login',
       status: 'token_expiring',
       lastError: null,
+      lastSyncAt: null,
+      lastSyncError: null,
       createdAt: created,
       updatedAt: created,
     },
@@ -121,6 +150,11 @@ export function createSeed(): MockDb {
     },
     media,
     posts,
+    instagramMedia: [],
+    instagramRemote: [
+      igPost('ig_1', 'Foto antigua del perfil #recuerdo', iso(-10 * D), '#0ea5e9'),
+      igPost('ig_2', 'Otra publicación previa', iso(-20 * D), '#f59e0b'),
+    ],
     storage: {
       uploads: { bytes: 4_200_000, files: 12 },
       disk: { totalBytes: 20_000_000_000, freeBytes: 14_000_000_000, freePercent: 70 },

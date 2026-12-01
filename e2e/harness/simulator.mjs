@@ -9,6 +9,7 @@
 //   GET  /{v}/{containerId}?fields=status_code,status
 //   POST /{v}/{igUserId}/media_publish
 //   GET  /{v}/{mediaId}?fields=permalink
+//   GET  /{v}/{igUserId}/media           (publicaciones del perfil: previas sembradas + las publicadas desde la app; paginado con `after`)
 //
 // Convención de tokens de prueba:
 //   igt_<userId>_<usuario>   token válido de Instagram Login
@@ -18,6 +19,7 @@
 // Control desde los tests (no forma parte de la Graph API):
 //   GET  /__sim/state        contenedores, publicaciones y peticiones recibidas
 //   POST /__sim/reset        borra el estado y las reglas
+//   POST /__sim/profile-media { igUserId, items: [{ caption, media_type?, media_product_type?, daysAgo? }] } siembra publicaciones previas en el perfil
 //   POST /__sim/rules        { rules: [...] } añade reglas de fallo (ver `applyRule`)
 //   POST /__sim/clock        { offsetMs } adelanta el reloj del servidor (lo gestiona el arnés)
 import http from 'node:http';
@@ -51,6 +53,7 @@ export function createSimulator(hooks) {
       containers: new Map(),
       media: new Map(),
       published: [],
+      profileMedia: new Map(),
       requests: [],
       rules: [],
       quotaUsage: 0,
@@ -167,6 +170,34 @@ export function createSimulator(hooks) {
       return json(res, 200, {
         data: [{ quota_usage: state.quotaUsage, config: { quota_total: DEFAULT_LIMIT, quota_duration: 86400 } }],
       });
+    }
+
+    // Publicaciones del perfil (más recientes primero), paginadas por cursor `after` (índice)
+    if (rest[1] === 'media' && req.method === 'GET') {
+      const rule = applyRule('list_media', params);
+      if (rule) return graphError(res, rule.http ?? 400, rule.error ?? { message: 'Error simulado', code: 1 });
+      const own = state.published
+        .filter((m) => m.igUserId === rest[0])
+        .map((m) => ({
+          id: m.id,
+          caption: m.params.caption ?? '',
+          media_type: m.params.media_type === 'CAROUSEL' ? 'CAROUSEL_ALBUM' : m.params.video_url ? 'VIDEO' : 'IMAGE',
+          media_product_type: m.params.media_type === 'REELS' ? 'REELS' : 'FEED',
+          media_url: `${hooks.baseUrl}/__sim/avatar.svg?m=${m.id}`,
+          permalink: m.permalink,
+          timestamp: new Date(Date.now() + hooks.getClockOffset()).toISOString().replace('Z', '+0000'),
+          like_count: 0,
+          comments_count: 0,
+        }))
+        .reverse();
+      const all = [...own, ...(state.profileMedia.get(rest[0]) ?? [])];
+      const limit = Math.max(1, Math.min(Number(params.limit) || 25, 100));
+      const start = Number(params.after) || 0;
+      const data = all.slice(start, start + limit);
+      const next = start + limit;
+      const paging = { cursors: { before: 'b', after: String(next) } };
+      if (next < all.length) paging.next = `${hooks.baseUrl}${url.pathname}?after=${next}`;
+      return json(res, 200, { data, paging });
     }
 
     // Crear contenedor
@@ -287,6 +318,27 @@ export function createSimulator(hooks) {
       if (url.pathname === '/__sim/reset' && req.method === 'POST') {
         reset();
         return json(res, 200, { ok: true });
+      }
+      if (url.pathname === '/__sim/profile-media' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const list = state.profileMedia.get(body.igUserId) ?? [];
+        for (const it of body.items ?? []) {
+          const n = list.length + 1;
+          const id = `pre${body.igUserId}_${n}`;
+          list.push({
+            id,
+            caption: it.caption ?? '',
+            media_type: it.media_type ?? 'IMAGE',
+            media_product_type: it.media_product_type ?? 'FEED',
+            media_url: `${hooks.baseUrl}/__sim/avatar.svg?m=${id}`,
+            permalink: `https://www.instagram.com/p/PRE${n}${body.igUserId.slice(-4)}/`,
+            timestamp: new Date(Date.now() - (it.daysAgo ?? n + 1) * 86400_000).toISOString().replace('Z', '+0000'),
+            like_count: it.like_count ?? 5,
+            comments_count: it.comments_count ?? 1,
+          });
+        }
+        state.profileMedia.set(body.igUserId, list);
+        return json(res, 200, { ok: true, count: list.length });
       }
       if (url.pathname === '/__sim/rules' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');

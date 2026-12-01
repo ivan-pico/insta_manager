@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.2.0 — 2026-12-01
+
+Sincronización de las publicaciones que ya existen en el perfil de Instagram.
+
+### Añadido
+- Cliente: `listMedia` (`GET /{ig-user-id}/media`) con paginación por cursores, en `instagram_login` y `facebook_login`; si la API rechaza algún campo (error 100) reintenta con los campos básicos.
+- Migración `003`: tabla `instagram_media` (upsert por cuenta + `ig_media_id`, URLs refrescadas en cada sincronización, nunca se descargan archivos) y columnas `accounts.last_sync_at` / `last_sync_error`.
+- `POST /api/accounts/:id/sync-media` (manual), tarea periódica cada `IG_SYNC_INTERVAL_MIN` (360 min) para cuentas con estado `ok` y sincronización tras cada publicación correcta. Bloqueo por cuenta, pausa entre páginas, parada ante límites de uso (códigos 4, 17, 32, 613) y sincronización incremental (hasta encontrar elementos conocidos; primera vez hasta 500).
+- `GET /api/instagram-media` (solo lectura, filtros `accountId`, `from`, `to`); las publicaciones de la app que coinciden no se duplican. `Account` incluye `lastSyncAt` y `lastSyncError`; `Post` incluye `source: "app"`.
+- Web: publicaciones de Instagram con miniatura, distintivo «Instagram» y enlace en Publicaciones, Calendario y Panel (sin acciones de edición); filtro de origen; botón «Sincronizar publicaciones» en Cuentas con fecha y error de la última sincronización; mensaje cuando aún no se ha sincronizado.
+- Variables nuevas: `IG_SYNC_INTERVAL_MIN`, `IG_SYNC_MAX_ITEMS`, `IG_SYNC_PAGE_SIZE`, `IG_SYNC_PAGE_DELAY_MS`.
+- Pruebas: cliente, repositorio, ruta y programador; web con MSW; E2E con publicaciones previas en el simulador.
+
+### Cambiado
+- Las historias no se sincronizan (la API no las devuelve en `/media`).
+- Corregidos dos avisos de lint (`no-useless-assignment`) y una prueba web que dependía de la hora del día.
+
 ## v0.1.1 — 2026-12-01
 
 Despliegue en un VPS pequeño sin Docker, bajo una subruta.

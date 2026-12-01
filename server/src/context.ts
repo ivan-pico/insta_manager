@@ -4,6 +4,7 @@ import { SecretBox } from './crypto.js';
 import type { DB } from './db/index.js';
 import { InstagramClient, type ApiMode, type FetchLike } from './instagram/client.js';
 import { AccountsRepo } from './repos/accounts.js';
+import { InstagramMediaRepo } from './repos/instagram-media.js';
 import { MediaRepo } from './repos/media.js';
 import { PostsRepo } from './repos/posts.js';
 import { SessionsRepo, UsersRepo } from './repos/users.js';
@@ -18,6 +19,8 @@ export type AppContext = {
   accounts: AccountsRepo;
   media: MediaRepo;
   posts: PostsRepo;
+  instagramMedia: InstagramMediaRepo;
+  sleep: (ms: number) => Promise<void>;
   /** Cliente de Instagram para el modo de API de una cuenta. */
   igClient: (mode: ApiMode) => InstagramClient;
   now: () => Date;
@@ -65,6 +68,8 @@ export function createContext(
     accounts: new AccountsRepo(db),
     media: new MediaRepo(db),
     posts: new PostsRepo(db),
+    instagramMedia: new InstagramMediaRepo(db),
+    sleep: overrides.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     igClient,
     now,
     logger,

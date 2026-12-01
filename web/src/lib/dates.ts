@@ -43,8 +43,8 @@ export function endOfDayUtc(date: string, tz: string): string {
 }
 
 /** Fecha relevante de una publicación para ordenarla / ubicarla en el calendario. */
-export function postDate(p: { scheduledAt: string | null; publishedAt: string | null }): string | null {
-  return p.publishedAt ?? p.scheduledAt;
+export function postDate(p: { scheduledAt?: string | null; publishedAt: string | null }): string | null {
+  return p.publishedAt ?? p.scheduledAt ?? null;
 }
 
 export function timezoneOptions(): string[] {

@@ -4,8 +4,8 @@ import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useActiveAccount } from '../account/ActiveAccount';
 import { errorMessage } from '../api/client';
-import { usePosts, useReschedulePost } from '../api/hooks';
-import type { Post } from '../api/types';
+import { useInstagramPosts, usePosts, useReschedulePost } from '../api/hooks';
+import type { InstagramPost, Post } from '../api/types';
 import { captionPreview } from '../components/PostSummary';
 import { useToast } from '../components/Toast';
 import { EmptyState, ErrorState, LoadingState } from '../components/ui';
@@ -50,6 +50,30 @@ function PostChip({
   );
 }
 
+function InstagramChip({ post, timezone }: { post: InstagramPost; timezone: string }) {
+  const content = (
+    <>
+      <span className={styles.chipTime}>{post.publishedAt ? formatInTz(post.publishedAt, timezone, 'HH:mm') : ''}</span>{' '}
+      <span className="sr-only">Publicada en Instagram: </span>
+      <span aria-hidden="true">IG · </span>
+      {captionPreview(post.caption, 40)}
+    </>
+  );
+  const props = {
+    className: `${styles.chip} ${styles.chip_published}`,
+    'data-testid': `calendar-ig-${post.id}`,
+    'data-source': 'instagram',
+    title: 'Publicada en Instagram (solo lectura)',
+  };
+  return post.permalink ? (
+    <a href={post.permalink} target="_blank" rel="noreferrer" {...props}>
+      {content}
+    </a>
+  ) : (
+    <span {...props}>{content}</span>
+  );
+}
+
 export function CalendarPage() {
   const { activeAccountId, timezone, accounts, isLoading } = useActiveAccount();
   const toast = useToast();
@@ -81,9 +105,14 @@ export function CalendarPage() {
     Boolean(activeAccountId),
   );
 
+  const igPosts = useInstagramPosts(
+    { accountId: activeAccountId ?? undefined, from: startOfDayUtc(firstDay, timezone), to: endOfDayUtc(lastDay, timezone) },
+    Boolean(activeAccountId),
+  );
+
   const byDay = useMemo(() => {
-    const map = new Map<string, Post[]>();
-    for (const p of posts.data ?? []) {
+    const map = new Map<string, (Post | InstagramPost)[]>();
+    for (const p of [...(posts.data ?? []), ...(igPosts.data ?? [])]) {
       const date = postDate(p);
       if (!date) continue;
       const key = dayKeyInTz(date, timezone);
@@ -91,7 +120,7 @@ export function CalendarPage() {
     }
     for (const list of map.values()) list.sort((a, b) => (postDate(a) ?? '').localeCompare(postDate(b) ?? ''));
     return map;
-  }, [posts.data, timezone]);
+  }, [posts.data, igPosts.data, timezone]);
 
   const move = (delta: number) => {
     const c = wall(cursor);
@@ -258,9 +287,13 @@ export function CalendarPage() {
                 )}
               </div>
               <div className={styles.chips}>
-                {list.map((p) => (
-                  <PostChip key={p.id} post={p} timezone={timezone} onDragStart={onDragStart} />
-                ))}
+                {list.map((p) =>
+                  p.source === 'instagram' ? (
+                    <InstagramChip key={p.id} post={p} timezone={timezone} />
+                  ) : (
+                    <PostChip key={p.id} post={p} timezone={timezone} onDragStart={onDragStart} />
+                  ),
+                )}
               </div>
             </div>
           );

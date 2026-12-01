@@ -88,6 +88,14 @@ export const configSchema = z.object({
   /** Sondeo del contenedor: intervalo inicial y máximo (Meta recomienda ~1/min). */
   IG_POLL_INTERVAL_MS: z.coerce.number().int().min(10).default(20_000),
   IG_POLL_MAX_INTERVAL_MS: z.coerce.number().int().min(10).default(60_000),
+  /** Minutos entre sincronizaciones automáticas de publicaciones de Instagram (0 = desactivada). */
+  IG_SYNC_INTERVAL_MIN: z.coerce.number().min(0).default(360),
+  /** Máximo de publicaciones que se traen por sincronización. */
+  IG_SYNC_MAX_ITEMS: z.coerce.number().int().min(1).default(500),
+  /** Tamaño de página al leer /media. */
+  IG_SYNC_PAGE_SIZE: z.coerce.number().int().min(1).max(100).default(50),
+  /** Espera entre páginas (respeto a los límites de la API). */
+  IG_SYNC_PAGE_DELAY_MS: z.coerce.number().int().min(0).default(1000),
   SCHEDULER_ENABLED: booleanFromEnv(true),
   SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
   /** Directorio con el build de web/ (se sirve en producción si existe). */

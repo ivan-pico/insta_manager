@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
+import { toInstagramMediaDto } from '../repos/instagram-media.js';
 import { toMediaDto } from '../repos/media.js';
 import { POST_STATUSES, toPostDto, type PostStatus } from '../repos/posts.js';
 import type { Scheduler } from '../scheduler/index.js';
@@ -25,6 +26,12 @@ const listQuery = z.object({
   to: z.preprocess((v) => (v === '' ? undefined : v), isoDate.optional()),
 });
 
+const instagramMediaQuery = z.object({
+  accountId: z.string().optional(),
+  from: listQuery.shape.from,
+  to: listQuery.shape.to,
+});
+
 export async function postRoutes(app: FastifyInstance, ctx: AppContext, scheduler: Scheduler): Promise<void> {
   const service = new PostsService(ctx);
 
@@ -37,6 +44,18 @@ export async function postRoutes(app: FastifyInstance, ctx: AppContext, schedule
       to: q.to ? new Date(q.to).toISOString() : undefined,
     });
     return { posts: posts.map(toPostDto) };
+  });
+
+  // Publicaciones que ya existían en el perfil de Instagram (solo lectura, `source: "instagram"`).
+  // Las que fueron creadas desde la app no se repiten aquí: salen en /api/posts.
+  app.get('/api/instagram-media', async (request) => {
+    const q = parse(instagramMediaQuery, request.query);
+    const rows = ctx.instagramMedia.list({
+      accountId: q.accountId || undefined,
+      from: q.from ? new Date(q.from).toISOString() : undefined,
+      to: q.to ? new Date(q.to).toISOString() : undefined,
+    });
+    return { media: rows.map(toInstagramMediaDto) };
   });
 
   app.get('/api/posts/:id', async (request) => {
