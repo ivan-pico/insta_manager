@@ -23,6 +23,7 @@ import { authRoutes } from './routes/auth.js';
 import { mediaRoutes } from './routes/media.js';
 import { postRoutes } from './routes/posts.js';
 import { storageRoutes } from './routes/storage.js';
+import { systemRoutes } from './routes/system.js';
 import { zodIssuesToDetails } from './routes/util.js';
 import { Scheduler, type SchedulerOptions } from './scheduler/index.js';
 import { LIMITS } from './validation/rules.js';
@@ -147,6 +148,7 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
       await accountRoutes(scope, ctx);
       await mediaRoutes(scope, ctx);
       await storageRoutes(scope, ctx);
+      await systemRoutes(scope, ctx);
       await postRoutes(scope, ctx, scheduler);
 
       if (webDist && indexHtml) {

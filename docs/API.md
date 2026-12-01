@@ -102,6 +102,24 @@ Los medios **no caducan automáticamente**: solo se borran a mano (o con `DELETE
   Candidatos: medios cuyas publicaciones están **todas** en `published` o `cancelled` y la más reciente (`publishedAt`, o `updatedAt` si no hay) es anterior a N días, y medios **huérfanos** (sin publicación) creados hace más de N días (`reason`: `old_post` | `orphan`). Nunca incluye medios usados por borradores, programadas, publicando o fallidas.
 - `POST /api/storage/cleanup` `{ olderThanDays, mediaIds: string[] }` → `200 { deleted, freedBytes, skipped: string[] }`. Revalida en el servidor: solo borra los ids que siguen siendo candidatos; el resto va en `skipped`. Borra el archivo y marca la fila con `deletedAt`.
 
+## Sistema
+- `GET /api/system/info` (requiere sesión; solo lectura) →
+  ```ts
+  {
+    version: string;
+    health: { status: "ok" | "error"; database: boolean };
+    defaultTimezone: string;                 // DEFAULT_TIMEZONE
+    basePath: string;                        // BASE_PATH ("" = raíz)
+    publicBaseUrl: string;                   // PUBLIC_BASE_URL
+    scheduler: { enabled: boolean; intervalMs: number };
+    sync: { intervalMin: number };           // IG_SYNC_INTERVAL_MIN (0 = desactivada)
+    storageThresholds: { warnUploadsGb: number; warnDiskFreePercent: number; criticalDiskFreePercent: number };
+    backups: { dir: string; keep: number };  // carpeta de copias y nº que se conservan
+    ffprobeAvailable: boolean;               // si ffprobe responde (sin revelar su ruta)
+  }
+  ```
+  Nunca devuelve secretos (`ENCRYPTION_KEY`, `SESSION_SECRET`, contraseñas), tokens ni rutas de claves.
+
 ## Publicaciones
 ```ts
 type PostType = "image" | "carousel" | "reel" | "story";
