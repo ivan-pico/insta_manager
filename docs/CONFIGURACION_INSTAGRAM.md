@@ -170,10 +170,11 @@ Debajo de la configuración está **Redirect URL → Register a new redirect URL
 
 En el menú de la izquierda, **App settings → Basic** (puede salir como **Bàsic** o **Básica**):
 
-- **Privacy Policy URL**: la URL de tu política de privacidad (por ejemplo, una página en tu web).
+- **Privacy Policy URL**: la URL de tu política de privacidad. Insta Manager trae una en `/privacidad.html` (archivo [web/public/privacidad.html](../web/public/privacidad.html)), por ejemplo `https://<tu-dominio>/privacidad.html`. Adapta el responsable y el contacto a tu negocio.
 - **Terms of Service URL**: opcional.
 - **App icon** (1024 × 1024) y **Category**: opcionales en modo desarrollo. Son obligatorios si algún día pides revisión.
-- **Data deletion**: una URL o instrucciones para borrar datos (puede ser la misma página de privacidad).
+- **Data deletion**: elige *Data deletion instructions URL* y pon la misma página con el ancla de eliminación: `https://<tu-dominio>/privacidad.html#eliminacion-de-datos`.
+- **App domains**: el dominio donde está la política (por ejemplo `tu-dominio.com`). Un subdominio sirve.
 - Pulsa **Save changes**.
 
 > **Deja la app en modo desarrollo** (**Publish → Unpublished**). Para publicar solo en tu propia cuenta no hace falta publicarla.
