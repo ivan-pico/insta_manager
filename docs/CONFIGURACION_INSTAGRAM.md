@@ -255,7 +255,7 @@ Formas de obtenerlo:
    ```
    La respuesta incluye una lista con el `id` de cada cuenta de Instagram que compartiste. Ese `id` es el igUserId.
    > Con Unified Login, `/me` **no** devuelve la cuenta de Instagram; usa `/me/assigned_instagram_accounts`.
-3. **Desde Insta Manager**: después de guardar la cuenta, el botón **Verificar** comprueba con Instagram que el ID y el token corresponden a la misma cuenta.
+3. **Desde Insta Manager**: después de guardar la cuenta, el botón **Probar conexión** comprueba con Instagram que el ID y el token corresponden a la misma cuenta.
 
 ---
 
@@ -277,7 +277,7 @@ En Insta Manager, ve a **Cuentas → Añadir cuenta** y rellena:
 Después:
 
 1. Pulsa **Añadir cuenta**.
-2. Pulsa **Verificar**. Deben aparecer el usuario `momentsviajes`, la foto de perfil y los seguidores, y el estado debe quedar en **OK**.
+2. Pulsa **Probar conexión**. Deben aparecer el usuario `momentsviajes`, la foto de perfil y los seguidores, y el estado debe quedar en **Conectada**.
 3. Si sale un error, consulta [Problemas frecuentes](#problemas-frecuentes).
 
 > Al editar una cuenta, deja **App Secret** y **Token** en blanco si no quieres cambiarlos. La app nunca muestra los valores guardados.
@@ -302,7 +302,7 @@ El token deja de funcionar si:
 
 1. Ve a **Use cases → Customize → API setup with Unified login → 2. Generate access tokens**.
 2. Pulsa **Generate token** junto a @momentsviajes y completa el inicio de sesión. Si moviste la cuenta, elige el portfolio nuevo.
-3. En Insta Manager: **Cuentas → Editar**, pega el token nuevo en **Token de acceso**, guarda y pulsa **Verificar**.
+3. En Insta Manager: **Cuentas → Editar**, pega el token nuevo en **Token de acceso**, guarda y pulsa **Probar conexión**.
 
 <a id="si-se-filtran"></a>
 ### Si el token o el secreto se filtran
@@ -440,7 +440,7 @@ Marca cada punto antes de dar la configuración por terminada:
 - [ ] He copiado el **App ID** y el **App Secret de Meta** (*App settings → Basic*).
 - [ ] He copiado el **igUserId** (de `/me/assigned_instagram_accounts`, suele empezar por `1784…`).
 - [ ] En Insta Manager, el tipo de conexión es **Facebook / Unified Login** y la zona horaria es `Europe/Madrid`.
-- [ ] En **Cuentas**, el botón **Verificar** muestra `momentsviajes` y el estado **OK**.
+- [ ] En **Cuentas**, el botón **Probar conexión** muestra `momentsviajes` y el estado **Conectada**.
 - [ ] `PUBLIC_BASE_URL` es una dirección **HTTPS pública** y la URL de un medio se abre desde el móvil con datos móviles.
 - [ ] He publicado una **foto de prueba** (JPEG, 1080 × 1350) y aparece en Instagram.
 - [ ] No he compartido el **App Secret** ni el **token** con nadie, ni los he guardado fuera de la app.

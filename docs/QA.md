@@ -31,7 +31,7 @@ Principios:
 
 Es un servidor HTTP mínimo (`e2e/harness/simulator.mjs`) al que apunta `IG_GRAPH_HOST`. Admite:
 
-- Tokens de prueba con la forma `igt_<userId>_<usuario>` (Instagram Login), `fbt_…` (Facebook Login) e `igx_…` (caducado, error 190).
+- Tokens de prueba con la forma `igt_<userId>_<usuario>` (Instagram Login), `fbt_…` (Facebook / Unified Login) e `igx_…` (caducado, error 190).
 - Reglas de fallo por operación (`create_container`, `container_status`, `media_publish`, `profile`, `refresh`, `limit`, `permalink`), con filtro por texto del `caption` para apuntar a una publicación concreta.
 - Estado de consulta (`/__sim/state`) con los contenedores creados, lo publicado y las peticiones recibidas.
 - Control del reloj del servidor (`/__sim/clock`): el arnés (`e2e/harness/start.mjs`) inyecta un `now()` con desplazamiento. Así «programar para dentro de 5 minutos» se prueba en segundos (programador cada 1 s y backoff de reintentos de 2/4/8 s).
@@ -79,9 +79,9 @@ Los casos E2E llevan el ID en el título del test (`-g QA-030`). Los niveles uni
 | QA-003 | Login | Ruta protegida sin sesión | Redirige al login; la API responde 401 `UNAUTHORIZED` |
 | QA-004 | Login | Cerrar sesión | La sesión deja de valer (401) |
 | QA-005 | Login | 5 intentos y uno más | `429 TOO_MANY_ATTEMPTS` aunque el sexto sea correcto |
-| QA-010 | Cuentas | Añadir cuenta Instagram Login, probar conexión | Estado «Conectada», @usuario, seguidores y cuota `0/100` |
+| QA-010 | Cuentas | Añadir cuenta Instagram Login (apps antiguas), probar conexión | Estado «Conectada», @usuario, seguidores y cuota `0/100` |
 | QA-010 | Cuentas | Secretos | Token y App Secret no aparecen en ninguna respuesta ni en el DOM; solo `hasAccessToken`/`hasAppSecret` |
-| QA-011 | Cuentas | Añadir cuenta Facebook Login | Verifica por `GET /{igUserId}`; «Renovar token» deshabilitado; refresh por API → 422 `TOKEN_REFRESH_UNSUPPORTED` |
+| QA-011 | Cuentas | Añadir cuenta Facebook / Unified Login (modo de las apps nuevas) | Verifica por `GET /{igUserId}`; «Renovar token» deshabilitado; refresh por API → 422 `TOKEN_REFRESH_UNSUPPORTED` |
 | QA-012 | Cuentas | Renovar token (Instagram Login) | Token nuevo guardado (el siguiente verify usa el renovado), caducidad ≈ 60 días |
 | QA-013 | Cuentas | Token caducado | Error visible, cuenta en `error` con aviso |
 | QA-014 | Cuentas | `user_id` del token ≠ `igUserId` | 422 `ACCOUNT_MISMATCH` |
@@ -169,7 +169,8 @@ Lo ejecuta el dueño **después** de configurar la cuenta según [CONFIGURACION_
 ### 5.1 Antes de empezar
 
 - [ ] La aplicación está en una URL pública con HTTPS válido (`PUBLIC_BASE_URL`) y `GET /api/health` responde `ok`.
-- [ ] La cuenta de Instagram es profesional y está añadida como tester de la app (si la app está en modo desarrollo).
+- [ ] La cuenta de Instagram es profesional y pública, la app de Meta está conectada al portfolio comercial y la cuenta está añadida como **Instagram Tester** con la invitación aceptada (app en modo desarrollo, *Unpublished*).
+- [ ] Sabes qué tipo de conexión usa tu app de Meta. Las apps creadas desde noviembre de 2026 solo admiten **Facebook / Unified Login** (token de sistema sin caducidad, `graph.facebook.com`). **Instagram Login** solo existe en apps antiguas. Ver el aviso «tipo de conexión» de [CONFIGURACION_INSTAGRAM.md](CONFIGURACION_INSTAGRAM.md#tipo-de-conexion).
 - [ ] Tienes a mano, en tu equipo: una imagen JPEG cuadrada (≥ 1080 px), otra vertical 9:16, otra horizontal 1.91:1, un vídeo MP4 (H.264 + AAC) vertical de 10–30 s, un vídeo de 2 s y una imagen muy panorámica (5:1).
 - [ ] **Recomendación**: haz la primera ronda con una cuenta de pruebas. Cada publicación real es visible para los seguidores; borra las de prueba desde la app de Instagram al terminar.
 - [ ] Anota la versión (`/api/health`), la fecha y quién ejecuta.
@@ -194,11 +195,11 @@ Resultado: [ ] OK  [ ] Falla  Notas: ________________
 
 #### QA-M02 Añadir la cuenta y probar la conexión
 
-1. Cuentas → «Añadir cuenta». Elige el modo (`instagram_login` si usas Instagram Login), rellena ID de Instagram (`igUserId`), App ID, App Secret y token según la guía.
+1. Cuentas → «Añadir cuenta». Tipo de conexión: **Facebook / Unified Login** (o *Instagram Login* solo si tu app es antigua). Rellena ID de Instagram (`igUserId`), App ID, App Secret y token según el [paso 7 de la guía](CONFIGURACION_INSTAGRAM.md#datos-en-la-app). Con Unified Login, App ID y App Secret son los **de Meta** (*App settings → Basic*) y el `igUserId` sale de `/me/assigned_instagram_accounts`.
 2. Guarda y pulsa «Probar conexión».
 3. Recarga la página y abre el panel de red del navegador (pestaña Red) mirando las respuestas de `/api/accounts`.
 
-Esperado: estado «Conectada», @usuario y foto reales, nº de seguidores correcto, cuota `x/<total>` (el total lo da Instagram). El token y el App Secret no aparecen en ninguna respuesta; al editar, esos campos salen vacíos («guardado ••••»).
+Esperado: estado «Conectada», @usuario y foto reales, nº de seguidores correcto, cuota `x/<total>` (el total lo da Instagram). Con Unified Login la tarjeta indica «token sin caducidad». El token y el App Secret no aparecen en ninguna respuesta; al editar, esos campos salen vacíos («guardado ••••»).
 
 Resultado: [ ] OK  [ ] Falla  Notas: ________________
 
@@ -280,9 +281,18 @@ Esperado: el contador coincide con lo que acepta Instagram: 2200 válido, 2201 b
 
 Resultado: [ ] OK  [ ] Falla  Notas: ________________
 
-#### QA-M11 Renovar el token
+#### QA-M11 Caducidad y renovación del token
 
-1. Cuentas → «Renovar token» (solo Instagram Login; el token debe tener más de 24 h).
+Con **Facebook / Unified Login** (apps nuevas):
+
+1. Mira la tarjeta de la cuenta en Cuentas.
+2. Comprueba si se puede pulsar «Renovar token».
+
+Esperado: la tarjeta dice «token sin caducidad» y explica que con este tipo de conexión el token no se renueva desde la app; «Renovar token» no está disponible. Al día siguiente la cuenta sigue en «Conectada» sin aviso de caducidad.
+
+Solo si la cuenta usa **Instagram Login** (apps antiguas):
+
+1. Cuentas → «Renovar token» (el token debe tener más de 24 h).
 2. Comprueba que ahora aparece «token hasta <fecha>» a unos 60 días.
 3. Pulsa «Probar conexión» y publica una prueba.
 
@@ -292,9 +302,9 @@ Resultado: [ ] OK  [ ] Falla  Notas: ________________
 
 #### QA-M12 Token caducado o revocado
 
-1. En Meta for Developers (o desde Instagram → Apps y sitios web) revoca el acceso de la app, o sustituye el token por uno inválido editando la cuenta.
+1. Sustituye el token por uno inválido editando la cuenta (lo más sencillo). Alternativa real: con Unified Login, quita a la app el acceso a la cuenta desde el portfolio en Meta Business Suite; con Instagram Login, desde Instagram → Apps y sitios web.
 2. En Insta Manager pulsa «Probar conexión» y después intenta publicar ahora.
-3. Genera un token nuevo, edítalo en la cuenta, «Probar conexión» y pulsa «Reintentar» en la publicación fallida.
+3. Genera un token nuevo (**Generate token** en *API setup with Unified login* o, en apps antiguas, en *API setup with Instagram login*), edítalo en la cuenta, «Probar conexión» y pulsa «Reintentar» en la publicación fallida.
 
 Esperado: «Probar conexión» muestra el error de Instagram y la cuenta pasa a «Error» con un aviso claro; la publicación queda «Fallida» con el mensaje y sin reintentos automáticos; con el token nuevo, «Reintentar» publica. No se publica nada duplicado.
 
@@ -305,7 +315,7 @@ Resultado: [ ] OK  [ ] Falla  Notas: ________________
 1. Anota la cuota en la tarjeta de la cuenta (`x/<total>`).
 2. Publica 2 pruebas y recarga la tarjeta.
 
-Esperado: el uso sube en 1 por publicación (las stories y los carruseles cuentan como una). No hace falta agotar la cuota (el total lo informa la cuenta, hoy 100 publicaciones en 24 h; no intentes agotarlo). Si Instagram devolviera el error de límite, la publicación debe quedar «Fallida» con el mensaje de Instagram.
+Esperado: el uso sube en 1 por publicación (las stories y los carruseles cuentan como una). No hace falta agotar la cuota (el total lo informa la cuenta; la documentación de Meta habla de 50 publicaciones en 24 h en un sitio y de 100 en otro; no intentes agotarlo). Si Instagram devolviera el error de límite, la publicación debe quedar «Fallida» con el mensaje de Instagram.
 
 Resultado: [ ] OK  [ ] Falla  Notas: ________________
 
@@ -364,6 +374,7 @@ Resultado: [ ] OK  [ ] Falla  Notas: ________________
 ## 6. Lo que las pruebas automáticas no cubren
 
 - El comportamiento real de Instagram: aceptación de formatos y códecs, tiempos de procesamiento, permisos de la app, revisión de Meta, cuota real y mensajes de error reales. El simulador solo reproduce el flujo y los errores documentados.
+- Que el token de sistema de Unified Login funcione de verdad contra `graph.facebook.com` para perfil, publicación y cuota: el simulador acepta tokens `fbt_…`, pero solo QA-M02 a QA-M06 con la cuenta real lo confirman.
 - Descarga de los medios desde la infraestructura de Instagram (HTTPS válido, DNS público, proxy, límites de subida del proxy inverso): solo la prueba manual QA-M01 lo comprueba.
 - Reinicios reales del proceso a mitad de publicación (QA-M15); lo cubren los tests del programador con un reinicio simulado, no el E2E.
 - Navegadores distintos de Chromium y dispositivos móviles reales (el E2E usa Chromium de escritorio). El Chromium de Playwright puede no decodificar H.264, así que la duración y el tamaño de los vídeos los acaba midiendo el servidor con ffprobe (la web usa esas medidas tras la subida).
