@@ -69,7 +69,7 @@ Archivos en [`deploy/`](../deploy):
 
 | Archivo | Uso |
 | --- | --- |
-| `setup-servidor.sh` | **Con sudo, una vez**: instala ffmpeg, el snippet de nginx, el servicio systemd `insta-manager`, la regla sudoers (solo `restart`/`status`/`is-active` de ese servicio), el timer de copias y activa *linger*. Admite `--simular`. |
+| `setup-servidor.sh` | **Con sudo, una vez**: instala ffmpeg, el snippet de nginx, el servicio systemd `insta-manager`, la regla sudoers (solo `restart` e `is-active` de ese servicio), el timer de copias y activa *linger*. Admite `--simular`. |
 | `deploy.sh` | Se ejecuta en tu máquina: build + rsync + instalación remota + reinicio y comprobación. `--dry-run` solo muestra los pasos. |
 | `remote-install.sh` | Lo lanza `deploy.sh` en el servidor (sin sudo): crea el `.env` si falta y ejecuta `npm ci --omit=dev`. |
 | `.env.production.example` | Plantilla del `.env` del servidor. |
@@ -139,7 +139,7 @@ Hace `npm ci` y build local, `rsync` (excluye `node_modules`, `data/` y `.env`),
 ### 4. Comprobaciones
 
 1. `curl -s https://vls18743.dinaserver.com/insta/api/health` → `{"status":"ok","version":"0.1.1"}`; `https://vls18743.dinaserver.com/insta/` muestra el login. La otra web (`https://vls18743.dinaserver.com/`) sigue como antes.
-2. En el servidor: `systemctl status insta-manager` (activo) y `systemctl list-timers | grep insta` (copias).
+2. En el servidor: `systemctl status insta-manager --no-pager` (sin sudo; activo) y `systemctl list-timers | grep insta` (copias).
 3. Inicia sesión, sube una imagen y abre su `url` (debe empezar por `https://vls18743.dinaserver.com/insta/media/`) desde otra red (el móvil sin wifi): debe verse. Si no, Instagram tampoco podrá descargarla.
 4. Añade la cuenta, pulsa **Verificar** y consulta el límite de publicación.
 5. Publica una prueba con "Publicar ahora".

@@ -19,7 +19,7 @@
 #   4. sudo -n systemctl restart insta-manager y comprobación (is-active + HEALTH_URL)
 #
 # Requisito previo (una vez, con sudo en el servidor): deploy/setup-servidor.sh, que crea el
-# servicio y la regla sudoers sin contraseña solo para restart/status/is-active.
+# servicio y la regla sudoers sin contraseña solo para restart e is-active.
 # La primera vez crea el .env en el servidor y se detiene: edítalo y vuelve a ejecutar.
 # --dry-run solo muestra lo que haría (no ejecuta nada ni se conecta al servidor).
 # ============================================================================
@@ -146,7 +146,8 @@ else
   fi
   ok=0
   for _ in $(seq 1 30); do
-    if ssh ${SSH_OPTS} "${DEPLOY_HOST}" "sudo -n systemctl is-active --quiet ${SERVICE}" \
+    # La regla sudoers solo admite exactamente "systemctl is-active <servicio>" (sin opciones).
+    if [[ "$(ssh ${SSH_OPTS} "${DEPLOY_HOST}" "sudo -n systemctl is-active ${SERVICE}" 2>/dev/null || true)" == "active" ]] \
        && curl -fsS --max-time 5 "${HEALTH_URL}" >/dev/null 2>&1; then
       ok=1
       break
@@ -155,7 +156,7 @@ else
   done
   if (( ! ok )); then
     echo "El servicio no responde correctamente en ${HEALTH_URL}." >&2
-    echo "Revisa: ssh ${DEPLOY_HOST} 'journalctl -u ${SERVICE} -n 50 --no-pager'" >&2
+    echo "Revisa: ssh ${DEPLOY_HOST} 'systemctl status ${SERVICE} --no-pager; journalctl -u ${SERVICE} -n 50 --no-pager'" >&2
     exit 4
   fi
   echo "Servicio activo. Salud: $(curl -fsS --max-time 5 "${HEALTH_URL}")"
