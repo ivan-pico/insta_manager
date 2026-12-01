@@ -31,7 +31,7 @@ const accountBody = {
 };
 
 async function createAccount(s: Session, extra: Json = {}) {
-  const res = await authed(t, s)('POST', '/api/accounts', { ...accountBody, ...extra });
+  const res = await authed(t, s)('POST', '/api/accounts', { ...accountBody, apiMode: 'instagram_login', ...extra });
   expect(res.statusCode).toBe(201);
   return res.json().account as Json;
 }
@@ -185,7 +185,7 @@ describe('cuentas', () => {
     expect(account).toMatchObject({
       label: 'Cuenta de prueba',
       igUserId: '17840000000000000',
-      apiMode: 'instagram_login',
+      apiMode: 'facebook_login', // valor por defecto al crear sin indicar apiMode
       hasAppSecret: true,
       hasAccessToken: true,
       status: 'unverified',

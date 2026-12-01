@@ -11,8 +11,8 @@ import { DEFAULT_TIMEZONE, timezoneOptions } from '../../lib/dates';
 import { configDocLink, CONFIG_DOC_ANCHORS } from '../../lib/docs';
 
 const API_MODES: { value: ApiMode; label: string }[] = [
-  { value: 'instagram_login', label: 'Instagram Login (graph.instagram.com)' },
   { value: 'facebook_login', label: 'Facebook / Unified Login (graph.facebook.com)' },
+  { value: 'instagram_login', label: 'Instagram Login (graph.instagram.com)' },
 ];
 
 const FIELDS = ['label', 'apiMode', 'igUserId', 'appId', 'appSecret', 'accessToken', 'timezone'] as const;
@@ -75,7 +75,7 @@ export function AccountForm({ account, onDone, onCancel }: Props) {
     mode: 'onTouched',
     defaultValues: {
       label: account?.label ?? '',
-      apiMode: account?.apiMode ?? 'instagram_login',
+      apiMode: account?.apiMode ?? 'facebook_login',
       igUserId: account?.igUserId ?? '',
       appId: account?.appId ?? '',
       appSecret: '',
@@ -146,8 +146,8 @@ export function AccountForm({ account, onDone, onCancel }: Props) {
           error={errors.apiMode?.message}
           help={
             <>
-              Depende de cómo creaste la app en Meta. Si Meta no te deja usar Instagram Login, elige Facebook / Unified
-              Login.
+              Lo normal es Facebook / Unified Login, que es el que Meta ofrece en las apps nuevas. Elige Instagram Login
+              solo si tu app es antigua y ya lo tenía configurado.
               <HelpLink section="apiMode" />
             </>
           }
@@ -171,7 +171,7 @@ export function AccountForm({ account, onDone, onCancel }: Props) {
           error={errors.igUserId?.message}
           help={
             <>
-              Número largo de la cuenta profesional (p. ej. 17841400000000000).
+              Número largo de la cuenta profesional (p. ej. 17841400000000000). En Unified Login sale de me/assigned_instagram_accounts en graph.facebook.com.
               <HelpLink section="igUserId" />
             </>
           }
@@ -191,7 +191,7 @@ export function AccountForm({ account, onDone, onCancel }: Props) {
           error={errors.appId?.message}
           help={
             <>
-              Identificador de tu app en Meta for Developers.
+              Identificador de tu app de Meta (Configuración de la app → Básica).
               <HelpLink section="appId" />
             </>
           }
@@ -211,7 +211,7 @@ export function AccountForm({ account, onDone, onCancel }: Props) {
           error={errors.appSecret?.message}
           help={
             <>
-              {secretHelp(account?.hasAppSecret, 'Clave secreta de la app; nunca se muestra de nuevo.')}
+              {secretHelp(account?.hasAppSecret, 'Clave secreta de tu app de Meta (Configuración de la app → Básica); nunca se muestra de nuevo.')}
               <HelpLink section="appSecret" />
             </>
           }
@@ -232,7 +232,7 @@ export function AccountForm({ account, onDone, onCancel }: Props) {
           error={errors.accessToken?.message}
           help={
             <>
-              {secretHelp(account?.hasAccessToken, 'Token de larga duración con permisos de publicación.')}
+              {secretHelp(account?.hasAccessToken, 'Token de acceso de usuario del sistema con permisos de publicación; normalmente no caduca. (En Instagram Login es un token de larga duración que hay que renovar.)')}
               <HelpLink section="accessToken" />
             </>
           }

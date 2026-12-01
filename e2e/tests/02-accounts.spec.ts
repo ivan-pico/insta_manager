@@ -30,6 +30,12 @@ async function accountByLabel(page: Page, label: string): Promise<ApiAccount> {
 }
 
 test.describe('Cuentas', () => {
+  test('el formulario de nueva cuenta propone Facebook / Unified Login por defecto', async ({ page }) => {
+    await page.goto('/cuentas');
+    await page.getByTestId('account-add').click();
+    await expect(page.getByTestId('account-apiMode')).toHaveValue('facebook_login');
+  });
+
   test('QA-010 añadir cuenta Instagram Login, probar conexión y que los secretos no vuelvan al navegador', async ({ page }) => {
     const id = uniqueId();
     const igUserId = `17841${id}`;
