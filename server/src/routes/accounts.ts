@@ -63,7 +63,7 @@ export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Prom
     const row = ctx.accounts.create({
       label: body.label,
       ig_user_id: body.igUserId,
-      api_mode: body.apiMode ?? 'instagram_login',
+      api_mode: body.apiMode ?? 'facebook_login',
       app_id: body.appId,
       app_secret_enc: body.appSecret ? ctx.box.encrypt(body.appSecret) : null,
       access_token_enc: ctx.box.encrypt(body.accessToken),

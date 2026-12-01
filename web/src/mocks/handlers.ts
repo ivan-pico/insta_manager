@@ -143,7 +143,7 @@ export const handlers = [
         hasAccessToken: true,
         tokenExpiresAt: body.apiMode === 'facebook_login' ? null : new Date(Date.now() + 60 * 864e5).toISOString(),
         timezone: body.timezone ?? 'Europe/Madrid',
-        apiMode: body.apiMode ?? 'instagram_login',
+        apiMode: body.apiMode ?? 'facebook_login',
         status: 'unverified',
         lastError: null,
         createdAt: now(),

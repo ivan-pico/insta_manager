@@ -78,6 +78,10 @@ describe('Cuentas', () => {
     await user.click(await screen.findByTestId('account-add'));
     const form = await screen.findByTestId('account-form');
     expect(within(form).getByTestId('account-timezone')).toHaveValue('Europe/Madrid');
+    // Unified Login es el tipo por defecto y va el primero de la lista.
+    const apiMode = within(form).getByTestId('account-apiMode') as HTMLSelectElement;
+    expect(apiMode).toHaveValue('facebook_login');
+    expect(Array.from(apiMode.options).map((o) => o.value)).toEqual(['facebook_login', 'instagram_login']);
     expect(within(form).getByTestId('help-link-igUserId')).toHaveAttribute(
       'href',
       'https://github.com/ivan-pico/insta_manager/blob/main/docs/CONFIGURACION_INSTAGRAM.md#id-de-usuario',
@@ -95,7 +99,6 @@ describe('Cuentas', () => {
     expect(within(form).getByText('Introduce el token de acceso.')).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
 
-    await user.selectOptions(within(form).getByTestId('account-apiMode'), 'facebook_login');
     await user.type(within(form).getByLabelText('App Secret'), 'secreto');
     await user.type(within(form).getByLabelText('Token de acceso'), 'token');
     await user.click(within(form).getByTestId('account-save'));

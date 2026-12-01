@@ -29,7 +29,7 @@ type Account = {
   username: string | null;     // rellenado al verificar
   profilePictureUrl: string | null;
   followersCount: number | null;
-  apiMode: "instagram_login" | "facebook_login"; // por defecto "instagram_login"
+  apiMode: "instagram_login" | "facebook_login"; // por defecto "facebook_login" al crear
   appId: string;
   hasAppSecret: boolean;       // los secretos nunca se devuelven
   hasAccessToken: boolean;
