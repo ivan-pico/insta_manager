@@ -64,6 +64,7 @@ test('login, navegación, recarga en ruta profunda, medios y cierre de sesión',
   expect(img.headers()['content-type']).toContain('image/jpeg');
 
   // Cerrar sesión desde Ajustes vuelve al login bajo la subruta
+  await page.getByTestId('settings-nav-usuario').click();
   await page.getByTestId('logout-button').click();
   await expect(page).toHaveURL(`${ROOT}/insta/login`);
 });
