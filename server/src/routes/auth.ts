@@ -25,8 +25,10 @@ const passwordSchema = z.object({
 let dummyHash: Promise<string> | null = null;
 
 export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
+  // La cookie solo viaja bajo la subruta de la aplicación (o en toda la raíz si no hay).
+  const cookiePath = ctx.config.BASE_PATH || '/';
   const cookieOptions = {
-    path: '/',
+    path: cookiePath,
     httpOnly: true,
     sameSite: 'lax' as const,
     secure: ctx.config.COOKIE_SECURE,
@@ -68,7 +70,7 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
   app.post('/api/auth/logout', async (request, reply) => {
     if (request.sessionToken) ctx.sessions.delete(request.sessionToken);
-    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    reply.clearCookie(SESSION_COOKIE, { path: cookiePath });
     return reply.status(204).send();
   });
 

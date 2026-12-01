@@ -18,11 +18,27 @@ function isValidTimezone(tz: string): boolean {
   }
 }
 
+/** Normaliza BASE_PATH: "" (raíz) o "/subruta" (con barra inicial y sin barra final). */
+export function normalizeBasePath(raw: string): string {
+  const trimmed = raw.trim().replace(/^\/+|\/+$/g, '');
+  return trimmed === '' ? '' : `/${trimmed}`;
+}
+
+const basePathSchema = z.preprocess(
+  (v) => (typeof v === 'string' ? normalizeBasePath(v) : v),
+  z
+    .string()
+    .regex(/^(\/[A-Za-z0-9._~-]+)*$/, 'BASE_PATH solo admite segmentos con letras, números, "-", "_", "." (p. ej. /insta)')
+    .default(''),
+);
+
 export const configSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   HOST: z.string().default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  /** Subruta bajo la que se sirve todo (API, /media y web). Vacío = raíz. Ej.: /insta */
+  BASE_PATH: basePathSchema,
   PUBLIC_BASE_URL: z
     .url({ message: 'PUBLIC_BASE_URL debe ser una URL válida (p. ej. https://insta.ejemplo.com)' })
     // Instagram exige URLs de medios solo con caracteres ASCII.
@@ -87,6 +103,31 @@ export const configSchema = z.object({
   /** Confiar en cabeceras X-Forwarded-* (detrás de un proxy inverso). */
   TRUST_PROXY: booleanFromEnv(false),
   FFPROBE_PATH: z.string().default('ffprobe'),
+  /** Hilos de sharp (1 = bajo consumo en VPS pequeños). */
+  SHARP_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(1),
+  /** Caché de libvips; desactivada por defecto para ahorrar memoria. */
+  SHARP_CACHE: booleanFromEnv(false),
+  /** Aviso cuando la carpeta de medios supera estos GB. */
+  STORAGE_WARN_UPLOADS_GB: z.coerce.number().min(0).default(5),
+  /** Aviso cuando el espacio libre del disco baja de este porcentaje. */
+  STORAGE_WARN_DISK_FREE_PERCENT: z.coerce.number().min(0).max(100).default(15),
+  /** Nivel crítico cuando el espacio libre baja de este porcentaje. */
+  STORAGE_CRITICAL_DISK_FREE_PERCENT: z.coerce.number().min(0).max(100).default(5),
+  /** Carpeta de copias de seguridad (por defecto, <directorio de la base de datos>/backups). */
+  BACKUP_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
+  /** Nº de copias que se conservan. */
+  BACKUP_KEEP: z.coerce.number().int().min(1).default(7),
+}).superRefine((c, ctx) => {
+  if (c.BASE_PATH) {
+    const pathname = new URL(c.PUBLIC_BASE_URL).pathname.replace(/\/+$/, '');
+    if (pathname !== c.BASE_PATH) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUBLIC_BASE_URL'],
+        message: `con BASE_PATH=${c.BASE_PATH}, PUBLIC_BASE_URL debe terminar en ${c.BASE_PATH} (p. ej. https://dominio${c.BASE_PATH})`,
+      });
+    }
+  }
 });
 
 export type Config = Omit<z.output<typeof configSchema>, 'COOKIE_SECURE'> & {
