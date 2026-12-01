@@ -98,6 +98,15 @@ export const configSchema = z.object({
   IG_SYNC_PAGE_DELAY_MS: z.coerce.number().int().min(0).default(1000),
   SCHEDULER_ENABLED: booleanFromEnv(true),
   SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
+  /**
+   * Cuentas que el programador puede publicar a la vez. Dentro de cada cuenta siempre se publica
+   * en serie. Por defecto 2 (el servidor típico tiene 1 vCPU y 1 GB de RAM).
+   */
+  SCHEDULER_MAX_PARALLEL_ACCOUNTS: z.coerce.number().int().min(1).max(20).default(2),
+  /** Minutos que se pausa una cuenta tras un rate limit de Instagram (códigos 4, 17, 32, 613). */
+  SCHEDULER_RATE_LIMIT_PAUSE_MIN: z.coerce.number().min(1).default(15),
+  /** Minutos que se pausa una cuenta con la cuota diaria de publicación agotada. */
+  SCHEDULER_DAILY_LIMIT_PAUSE_MIN: z.coerce.number().min(1).default(60),
   /** Directorio con el build de web/ (se sirve en producción si existe). */
   WEB_DIST_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
   /** Cookies con atributo Secure. Por defecto, activado en producción. */

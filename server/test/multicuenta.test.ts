@@ -193,9 +193,12 @@ describe('multicuenta: aislamiento de fallos', () => {
     expect(post(pb.id).status).toBe('failed');
     expect(post(pb.id).last_error).toContain('190');
     expect(post(pb2.id).status).toBe('failed');
+    // El rate limit pausa solo a C: su publicación se reprograma sin contar intento ni fallar.
     expect(post(pc.id).status).toBe('scheduled');
-    expect(post(pc.id).attempts).toBe(1);
-    expect(post(pc.id).next_attempt_at).not.toBeNull();
+    expect(post(pc.id).attempts).toBe(0);
+    expect(post(pc.id).next_attempt_at).toBe(t.ctx.accounts.get(C.id)!.paused_until);
+    expect(t.ctx.accounts.get(A.id)!.paused_until).toBeNull();
+    expect(t.ctx.accounts.get(B.id)!.paused_until).toBeNull();
 
     // El estado de la cuenta con token inválido pasa a error; las demás no se tocan.
     const accounts = Object.fromEntries(((await api('GET', '/api/accounts')).json().accounts as Json[]).map((a) => [a.id, a]));
@@ -206,8 +209,11 @@ describe('multicuenta: aislamiento de fallos', () => {
     // El rate limit de C se levanta: reintenta solo C, A no se vuelve a publicar.
     rateLimited = false;
     t.clock.advance(1000);
+    expect(await t.scheduler.tick()).toBe(0); // todavía en pausa
+    t.clock.advance(16 * MIN);
     expect(await t.scheduler.tick()).toBe(1);
     expect(post(pc.id).status).toBe('published');
+    expect(t.ctx.accounts.get(C.id)!.paused_until).toBeNull();
     expect(post(pa.id).attempts).toBe(1);
     expect(publishCalls(forToken(t.graph.calls, A.token))).toHaveLength(1);
     expect(publishCalls(forToken(t.graph.calls, C.token))).toHaveLength(1);
@@ -231,10 +237,8 @@ describe('multicuenta: aislamiento de fallos', () => {
     expect(ids.map((p) => post(p.id).status)).toEqual(['failed', 'published', 'published']);
   });
 
-  // BUG-MC-3: el programador publica en serie (`await this.run(post)` dentro del bucle de tick):
-  // una publicación lenta (sondeo de contenedor de hasta 5 min, carrusel de hasta 10 hijos) retiene
-  // a todas las demás cuentas hasta que termina.
-  it.fails('BUG-MC-3: una cuenta lenta no debería retrasar la publicación de las demás', async () => {
+  // BUG-MC-3: el programador publica en paralelo entre cuentas (SCHEDULER_MAX_PARALLEL_ACCOUNTS) y en serie dentro de cada una.
+  it('BUG-MC-3: una cuenta lenta no retrasa la publicación de las demás', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const graph = fakeGraph(async (call) => {
@@ -250,7 +254,7 @@ describe('multicuenta: aislamiento de fallos', () => {
     try {
       await new Promise((r) => setTimeout(r, 300));
       expect(post(pa.id).status).toBe('publishing');
-      expect(post(pb.id).status).toBe('published'); // hoy sigue en 'scheduled'
+      expect(post(pb.id).status).toBe('published');
     } finally {
       release();
       await tick;

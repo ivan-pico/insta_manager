@@ -177,6 +177,13 @@ export class AccountsRepo {
     return this.get(id);
   }
 
+  /** Quita las pausas ya vencidas. */
+  clearExpiredPauses(nowIso: string): void {
+    this.db
+      .prepare('UPDATE accounts SET paused_until = NULL, pause_reason = NULL WHERE paused_until IS NOT NULL AND paused_until <= ?')
+      .run(nowIso);
+  }
+
   delete(id: string): boolean {
     return this.db.prepare('DELETE FROM accounts WHERE id = ?').run(id).changes > 0;
   }
