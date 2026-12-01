@@ -4,6 +4,7 @@ import type { AppContext } from '../context.js';
 import { conflict, notFound } from '../errors.js';
 import { API_MODES, toAccountDto, type AccountRow, type ApiMode } from '../repos/accounts.js';
 import { AccountsService } from '../services/accounts.js';
+import { SyncService, syncHttpError } from '../services/sync.js';
 import { parse } from './util.js';
 
 const timezone = z.string().refine(
@@ -54,6 +55,7 @@ const idParams = z.object({ id: z.string().min(1) });
 
 export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const service = new AccountsService(ctx);
+  const sync = new SyncService(ctx);
   const dto = (row: AccountRow) => ({ account: toAccountDto(row) });
 
   app.get('/api/accounts', async () => ({ accounts: ctx.accounts.list().map(toAccountDto) }));
@@ -122,6 +124,15 @@ export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Prom
   app.post('/api/accounts/:id/refresh-token', async (request) => {
     const { id } = parse(idParams, request.params);
     return dto(await service.refreshToken(id));
+  });
+
+  // Trae las publicaciones existentes del perfil de Instagram (solo lectura).
+  app.post('/api/accounts/:id/sync-media', async (request) => {
+    const { id } = parse(idParams, request.params);
+    const result = await sync.syncAccount(id);
+    const failure = syncHttpError(result);
+    if (failure) throw failure;
+    return { account: toAccountDto(service.getOr404(id)), sync: result };
   });
 
   app.get('/api/accounts/:id/publishing-limit', async (request) => {

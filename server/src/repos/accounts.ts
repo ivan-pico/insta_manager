@@ -21,6 +21,8 @@ export type AccountRow = {
   timezone: string;
   status: AccountStatus;
   last_error: string | null;
+  last_sync_at: string | null;
+  last_sync_error: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -41,6 +43,8 @@ export type AccountDto = {
   timezone: string;
   status: AccountStatus;
   lastError: string | null;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -61,6 +65,8 @@ export function toAccountDto(row: AccountRow): AccountDto {
     timezone: row.timezone,
     status: row.status,
     lastError: row.last_error,
+    lastSyncAt: row.last_sync_at,
+    lastSyncError: row.last_sync_error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -83,6 +89,8 @@ const UPDATABLE_COLUMNS: (keyof Updatable)[] = [
   'timezone',
   'status',
   'last_error',
+  'last_sync_at',
+  'last_sync_error',
 ];
 
 export class AccountsRepo {
@@ -122,6 +130,8 @@ export class AccountsRepo {
       timezone: input.timezone,
       status: 'unverified',
       last_error: null,
+      last_sync_at: null,
+      last_sync_error: null,
       created_at: now,
       updated_at: now,
     };
