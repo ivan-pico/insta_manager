@@ -29,7 +29,7 @@ test.describe('Almacenamiento y limpieza manual', () => {
 
     // El servidor "avanza" 40 días
     await sim.clock(40 * DAY);
-    await page.goto('/ajustes');
+    await page.goto('/ajustes/almacenamiento');
     await expect(page.getByTestId('storage-uploads')).toContainText('archivo');
     await expect(page.getByTestId('storage-disk')).toContainText('%');
     await page.getByTestId('cleanup-age').selectOption('30');

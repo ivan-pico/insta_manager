@@ -46,7 +46,7 @@ test('login, navegación, recarga en ruta profunda, medios y cierre de sesión',
   await page.reload();
   await expect(page.getByTestId('current-user')).toHaveText(ADMIN.username);
   await expect(page).toHaveURL(`${ROOT}/insta/calendario`);
-  await page.goto('ajustes');
+  await page.goto('ajustes/almacenamiento');
   await expect(page.getByTestId('storage-section')).toBeVisible();
   await expect(page.getByTestId('storage-uploads')).toContainText('0 B');
 
