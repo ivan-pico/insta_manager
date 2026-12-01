@@ -19,7 +19,7 @@ export const files = {
 // ---------------------------------------------------------------- Simulador de Instagram
 
 export type SimRule = {
-  op: 'profile' | 'refresh' | 'limit' | 'create_container' | 'container_status' | 'media_publish' | 'permalink';
+  op: 'profile' | 'refresh' | 'limit' | 'create_container' | 'container_status' | 'media_publish' | 'permalink' | 'list_media';
   match?: Record<string, string>;
   times?: number;
   http?: number;
@@ -47,6 +47,10 @@ export const sim = {
   },
   async rules(...rules: SimRule[]) {
     await fetch(`${SIM_URL}/__sim/rules`, { method: 'POST', body: JSON.stringify({ rules }) });
+  },
+  /** Siembra publicaciones previas en el perfil simulado de una cuenta (más recientes primero). */
+  async seedProfile(igUserId: string, items: { caption: string; media_type?: string; media_product_type?: string; daysAgo?: number }[]) {
+    await fetch(`${SIM_URL}/__sim/profile-media`, { method: 'POST', body: JSON.stringify({ igUserId, items }) });
   },
   /** Adelanta el reloj del servidor (offset absoluto respecto al reloj real). */
   async clock(offsetMs: number) {

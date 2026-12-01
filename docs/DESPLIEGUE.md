@@ -48,6 +48,8 @@ Plantilla para producción: [`deploy/.env.production.example`](../deploy/.env.pr
 | `WEB_DIST_DIR` | No | Carpeta con el build de `web/`. En producción se usa `web/dist` si existe. |
 | `SCHEDULER_ENABLED` | No (`true`) | Desactiva el programador. Ejecuta **solo una** instancia con el programador activo. |
 | `SCHEDULER_INTERVAL_MS` | No (30000) | Intervalo del programador. |
+| `IG_SYNC_INTERVAL_MIN` | No (360) | Minutos entre sincronizaciones automáticas de las publicaciones de Instagram (0 = solo manual y tras publicar). |
+| `IG_SYNC_MAX_ITEMS`, `IG_SYNC_PAGE_SIZE`, `IG_SYNC_PAGE_DELAY_MS` | No (500, 50, 1000) | Máximo por sincronización, tamaño de página y pausa entre páginas. |
 | `IG_POLL_INTERVAL_MS`, `IG_POLL_MAX_INTERVAL_MS`, `IG_CONTAINER_TIMEOUT_MS` | No | Sondeo de contenedores de Instagram (20 s → 60 s, máximo 5 min). |
 | `LOG_LEVEL` | No (`info`) | Nivel de log (pino, JSON). |
 | `FFPROBE_PATH` | No (`ffprobe`) | Ruta de ffprobe. |
@@ -138,7 +140,7 @@ Hace `npm ci` y build local, `rsync` (excluye `node_modules`, `data/` y `.env`),
 
 ### 4. Comprobaciones
 
-1. `curl -s https://vls18743.dinaserver.com/insta/api/health` → `{"status":"ok","version":"0.1.1"}`; `https://vls18743.dinaserver.com/insta/` muestra el login. La otra web (`https://vls18743.dinaserver.com/`) sigue como antes.
+1. `curl -s https://vls18743.dinaserver.com/insta/api/health` → `{"status":"ok","version":"0.2.0"}`; `https://vls18743.dinaserver.com/insta/` muestra el login. La otra web (`https://vls18743.dinaserver.com/`) sigue como antes.
 2. En el servidor: `systemctl status insta-manager --no-pager` (sin sudo; activo) y `systemctl list-timers | grep insta` (copias).
 3. Inicia sesión, sube una imagen y abre su `url` (debe empezar por `https://vls18743.dinaserver.com/insta/media/`) desde otra red (el móvil sin wifi): debe verse. Si no, Instagram tampoco podrá descargarla.
 4. Añade la cuenta, pulsa **Verificar** y consulta el límite de publicación.
@@ -212,7 +214,7 @@ journald ya rota y limita los logs del sistema.
 cp .env.example .env        # y rellénalo
 docker compose up -d --build
 docker compose logs -f
-curl http://127.0.0.1:3000/api/health   # → {"status":"ok","version":"0.1.1"}
+curl http://127.0.0.1:3000/api/health   # → {"status":"ok","version":"0.2.0"}
 ```
 
 La imagen (multi-stage, Node 22 + ffmpeg) compila `server/` y `web/`, sirve la interfaz y la API en el mismo puerto y guarda todo en el volumen `insta-data` (`/app/data`). Las migraciones se aplican solas. `BASE_PATH` también funciona con Docker (el *healthcheck* lo respeta): ponlo en el `.env` junto con `PUBLIC_BASE_URL` con la subruta.

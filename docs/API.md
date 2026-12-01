@@ -1,4 +1,4 @@
-# Contrato de la API interna (v0.1.1)
+# Contrato de la API interna (v0.2.0)
 
 Este documento es el contrato entre `server/` (Fastify) y `web/` (React). Si un cambio lo rompe, actualiza este archivo en el mismo commit.
 
@@ -10,7 +10,7 @@ Este documento es el contrato entre `server/` (Fastify) y `web/` (React). Si un 
 - Fechas: ISO 8601 en UTC (`2026-12-01T09:30:00.000Z`). La zona horaria de visualización va aparte (`timezone`, IANA).
 
 ## Salud
-`GET /api/health` → `{ "status": "ok", "version": "0.1.1" }`
+`GET /api/health` → `{ "status": "ok", "version": "0.2.0" }`
 
 ## Autenticación
 - `POST /api/auth/login` `{ username, password }` → `200 { user: { id, username } }` + cookie. `401 INVALID_CREDENTIALS`, `429 TOO_MANY_ATTEMPTS` (máximo 5 peticiones de login por IP cada 15 minutos, sean correctas o no).
@@ -37,6 +37,8 @@ type Account = {
   timezone: string;            // por defecto "Europe/Madrid"
   status: "unverified" | "ok" | "token_expiring" | "error";
   lastError: string | null;
+  lastSyncAt: string | null;   // última sincronización de publicaciones de Instagram (null = nunca)
+  lastSyncError: string | null; // error de la última sincronización, si lo hubo
   createdAt: string; updatedAt: string;
 };
 ```
@@ -48,7 +50,8 @@ type Account = {
 - `POST /api/accounts/:id/verify` → `{ account }` (llama a la API de Instagram, actualiza username/foto/seguidores/estado). Errores: `502 INSTAGRAM_ERROR` (la cuenta queda en `error` si no es transitorio, con `lastError`), `422 ACCOUNT_MISMATCH` (en `instagram_login`, el `user_id` del token no coincide con `igUserId`).
 - `POST /api/accounts/:id/refresh-token` → `{ account }`. Solo `instagram_login`; en `facebook_login` → `422 TOKEN_REFRESH_UNSUPPORTED`. Token ya caducado → `422 TOKEN_EXPIRED`. Error de Instagram → `502 INSTAGRAM_ERROR`.
 - `GET /api/accounts/:id/publishing-limit` → `{ quotaUsage: number, quotaTotal: number }` (`quotaTotal` es `config.quota_total` de la API, no un valor fijo). Error → `502 INSTAGRAM_ERROR`.
-- Sin token guardado, verify/refresh/limit → `422 MISSING_ACCESS_TOKEN`.
+- `POST /api/accounts/:id/sync-media` → `{ account, sync: SyncResult }`. Trae las publicaciones ya existentes del perfil de Instagram (ver «Sincronización»). `SyncResult = { fetched, created, updated, linked, stopped: "complete" | "known" | "limit" | "rate_limited" | "error", error: string | null }`. Un límite de uso de la API (códigos 4, 17, 32, 613) **no** es un fallo: responde `200` con `stopped: "rate_limited"`, conserva lo ya traído y deja el aviso en `account.lastSyncError`. Otros errores de Instagram → `502 INSTAGRAM_ERROR` (también en `lastSyncError`). Ya hay una sincronización de esa cuenta en curso → `409 SYNC_IN_PROGRESS`.
+- Sin token guardado, verify/refresh/limit/sync-media → `422 MISSING_ACCESS_TOKEN`.
 
 ### Modos de API (`apiMode`)
 - `instagram_login` — "Instagram API with Instagram Login". Host `graph.instagram.com`. Verificación con `GET /me?fields=user_id,username,profile_picture_url,followers_count,account_type` (`igUserId` debe ser el `user_id`). Renovación con `GET /refresh_access_token?grant_type=ig_refresh_token` (token ≥ 24 h y no caducado).
@@ -135,6 +138,41 @@ type Post = {
 - `POST /api/posts/:id/cancel` → `{ post }` (desde `draft`, `scheduled` o `failed`; si no, `409 INVALID_STATUS`)
 - `POST /api/posts/:id/retry` → `202 { post }` (solo desde `failed`; reinicia `attempts` a 0)
 - `DELETE /api/posts/:id` → `204` (`409 POST_PUBLISHING` en `publishing`)
+
+## Sincronización de publicaciones de Instagram (v0.2.0)
+La app lee el perfil con `GET /{igUserId}/media` (mismo endpoint en `instagram_login` y `facebook_login`; solo cambia el host) y lo guarda en la tabla `instagram_media`. Son publicaciones **de solo lectura**: no se pueden editar, cancelar ni reintentar desde la app. Los archivos nunca se descargan: se guardan las URLs de miniatura/medio de Instagram, que caducan y se refrescan en cada sincronización.
+
+- Campos pedidos: `id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,children{id,media_type,media_url,thumbnail_url}`. Si la API rechaza algún campo (error 100) se reintenta con el conjunto básico (sin `media_product_type`, `like_count` ni `comments_count`).
+- Paginación por cursores (`paging.cursors.after`, `paging.next`), 50 por página (`IG_SYNC_PAGE_SIZE`) con pausa entre páginas (`IG_SYNC_PAGE_DELAY_MS`, 1 s).
+- Primera sincronización: hasta `IG_SYNC_MAX_ITEMS` (500). Siguientes: se avanza hasta la primera página que contenga elementos ya conocidos.
+- Cuándo se ejecuta: manualmente (`POST /api/accounts/:id/sync-media`), cada `IG_SYNC_INTERVAL_MIN` minutos (360; `0` la desactiva) para las cuentas con estado `ok`, y tras cada publicación correcta desde la app. Un bloqueo por cuenta evita solapes.
+- Límites de uso (códigos 4, 17, 32, 613): se detiene, conserva lo traído y reintenta en el siguiente ciclo.
+- Si un `ig_media_id` coincide con una publicación creada en la app, no se duplica: el listado de Instagram la omite, y a la publicación de la app se le completa el `permalink` si faltaba.
+- Las historias no se sincronizan (`/media` no las devuelve).
+
+### `GET /api/instagram-media?accountId=&from=&to=`
+→ `{ media: InstagramPost[] }`, más recientes primero. `from`/`to` (ISO 8601) filtran por `publishedAt`. No incluye las que fueron creadas desde la app (esas salen en `/api/posts`).
+```ts
+type InstagramPost = {
+  id: string;                  // id interno
+  source: "instagram";         // las de /api/posts llevan source "app"
+  accountId: string;
+  igMediaId: string;
+  type: "image" | "carousel" | "reel" | "story"; // deducido de media_type / media_product_type
+  mediaType: string | null;    // IMAGE | VIDEO | CAROUSEL_ALBUM
+  mediaProductType: string | null; // FEED | REELS | STORY | AD (puede ser null)
+  caption: string;
+  permalink: string | null;
+  mediaUrl: string | null;     // caduca; se refresca al sincronizar
+  thumbnailUrl: string | null;
+  children: { id: string; mediaType: string | null; mediaUrl: string | null; thumbnailUrl: string | null }[];
+  likeCount: number | null; commentsCount: number | null;
+  status: "published";
+  publishedAt: string | null;  // timestamp de Instagram (UTC)
+  syncedAt: string;
+};
+```
+Decisión de contrato: se usa un endpoint aparte para no alterar `GET /api/posts` (su respuesta y sus filtros no cambian; solo se añade `source: "app"` a cada `Post`). La web combina ambos.
 
 ### Programador
 - Cada 30 s publica las `scheduled` vencidas (`scheduledAt <= ahora`). Los contenedores de Instagram se crean en el momento de publicar (caducan a las 24 h).
