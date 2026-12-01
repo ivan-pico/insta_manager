@@ -28,7 +28,7 @@ describe('aviso de almacenamiento', () => {
     const alert = await screen.findByTestId('storage-alert');
     expect(alert).toHaveAttribute('data-level', 'warning');
     expect(alert).toHaveTextContent('Quedan pocos GB');
-    expect(within(alert).getByRole('link')).toHaveAttribute('href', '/ajustes');
+    expect(within(alert).getByRole('link')).toHaveAttribute('href', '/ajustes/almacenamiento');
     first.unmount();
 
     db.storage = { ...db.storage, level: 'critical', reasons: ['Disco casi lleno'] };

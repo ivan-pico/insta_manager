@@ -65,7 +65,7 @@ function StorageAlert() {
       data-level={s.level}
     >
       {critical ? 'Almacenamiento crítico: ' : 'Almacenamiento: '}
-      {s.reasons.join('. ')}. <NavLink to="/ajustes">Liberar espacio en Ajustes</NavLink>
+      {s.reasons.join('. ')}. <NavLink to="/ajustes/almacenamiento">Liberar espacio en Ajustes</NavLink>
     </div>
   );
 }
