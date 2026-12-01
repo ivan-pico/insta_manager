@@ -19,13 +19,21 @@ export const files = {
 // ---------------------------------------------------------------- Simulador de Instagram
 
 export type SimRule = {
-  op: 'profile' | 'refresh' | 'limit' | 'create_container' | 'container_status' | 'media_publish' | 'permalink' | 'list_media';
+  op: 'profile' | 'refresh' | 'limit' | 'create_container' | 'container_status' | 'media_publish' | 'permalink' | 'list_media' | 'delete_media' | 'list_comments' | 'comment_write';
   match?: Record<string, string>;
   times?: number;
   http?: number;
   error?: { message: string; code?: number; error_subcode?: number; is_transient?: boolean };
   statusCode?: string;
   detail?: string;
+};
+
+export type SimComment = {
+  id: string;
+  text: string;
+  username: string;
+  hidden: boolean;
+  replies?: { data: SimComment[] };
 };
 
 export type SimState = {
@@ -37,6 +45,9 @@ export type SimState = {
     children: Record<string, string>[];
   }[];
   requests: { method: string; path: string; token: string; params: Record<string, string> }[];
+  /** Borrados aceptados por el simulador (publicaciones y comentarios) y el método HTTP usado. */
+  deleted: { id: string; kind: 'media' | 'comment'; method: string }[];
+  comments: Record<string, SimComment[]>;
   quotaUsage: number;
   refreshes: number;
 };
@@ -49,8 +60,12 @@ export const sim = {
     await fetch(`${SIM_URL}/__sim/rules`, { method: 'POST', body: JSON.stringify({ rules }) });
   },
   /** Siembra publicaciones previas en el perfil simulado de una cuenta (más recientes primero). */
-  async seedProfile(igUserId: string, items: { caption: string; media_type?: string; media_product_type?: string; daysAgo?: number }[]) {
+  async seedProfile(igUserId: string, items: { caption: string; media_type?: string; media_product_type?: string; daysAgo?: number; children?: number }[]) {
     await fetch(`${SIM_URL}/__sim/profile-media`, { method: 'POST', body: JSON.stringify({ igUserId, items }) });
+  },
+  /** Siembra comentarios (con respuestas opcionales) en una publicación del perfil simulado. */
+  async seedComments(mediaId: string, items: { text: string; username?: string; hidden?: boolean; replies?: { text: string; username?: string }[] }[]) {
+    await fetch(`${SIM_URL}/__sim/comments`, { method: 'POST', body: JSON.stringify({ mediaId, items }) });
   },
   /** Adelanta el reloj del servidor (offset absoluto respecto al reloj real). */
   async clock(offsetMs: number) {
@@ -127,6 +142,8 @@ export type ApiPost = {
   permalink: string | null;
   scheduledAt: string | null;
   publishedAt: string | null;
+  igMediaId?: string | null;
+  deletedOnInstagramAt?: string | null;
   altText: string | null;
   collaborators: string[];
   caption: string;

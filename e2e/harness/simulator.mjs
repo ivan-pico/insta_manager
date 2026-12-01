@@ -10,6 +10,10 @@
 //   POST /{v}/{igUserId}/media_publish
 //   GET  /{v}/{mediaId}?fields=permalink
 //   GET  /{v}/{igUserId}/media           (publicaciones del perfil: previas sembradas + las publicadas desde la app; paginado con `after`)
+//   DELETE /{v}/{mediaId}                (borrar publicación: solo tokens fbt_*; hijos de carrusel → error -1 / 2207073)
+//   GET  /{v}/{mediaId}/comments         (comentarios con respuestas, paginado con `after`)
+//   POST /{v}/{commentId}/replies        (responder)   POST /{v}/{commentId}?hide=true|false (ocultar/mostrar)
+//   DELETE /{v}/{commentId}              (borrar comentario; también POST con method=delete)
 //
 // Convención de tokens de prueba:
 //   igt_<userId>_<usuario>   token válido de Instagram Login
@@ -20,6 +24,7 @@
 //   GET  /__sim/state        contenedores, publicaciones y peticiones recibidas
 //   POST /__sim/reset        borra el estado y las reglas
 //   POST /__sim/profile-media { igUserId, items: [{ caption, media_type?, media_product_type?, daysAgo? }] } siembra publicaciones previas en el perfil
+//   POST /__sim/comments { mediaId, items: [{ text, username?, hidden?, replies?: [{ text, username? }] }] } siembra comentarios
 //   POST /__sim/rules        { rules: [...] } añade reglas de fallo (ver `applyRule`)
 //   POST /__sim/clock        { offsetMs } adelanta el reloj del servidor (lo gestiona el arnés)
 import http from 'node:http';
@@ -54,6 +59,9 @@ export function createSimulator(hooks) {
       media: new Map(),
       published: [],
       profileMedia: new Map(),
+      comments: new Map(),
+      childIds: new Set(),
+      deleted: [],
       requests: [],
       rules: [],
       quotaUsage: 0,
@@ -69,7 +77,8 @@ export function createSimulator(hooks) {
    * Una regla fuerza un fallo:
    *   { op, match?: { campo: "subcadena" }, times?: 1 (-1 = siempre),
    *     http?: 400, error?: { message, code, error_subcode, is_transient }, statusCode?: "ERROR" }
-   * `op`: profile | refresh | limit | create_container | container_status | media_publish | permalink
+   * `op`: profile | refresh | limit | create_container | container_status | media_publish | permalink |
+   *       list_media | delete_media | list_comments | comment_write
    * `match` compara con los parámetros del contenedor (caption, image_url, media_type...).
    */
   function applyRule(op, params) {
@@ -104,6 +113,59 @@ export function createSimulator(hooks) {
     return acc;
   }
 
+  const commentView = (c) => ({
+    id: c.id,
+    text: c.text,
+    username: c.username,
+    timestamp: c.timestamp,
+    like_count: c.like_count,
+    hidden: c.hidden,
+    ...(c.replies.length ? { replies: { data: c.replies.map(commentView) } } : {}),
+  });
+
+  function makeComment(item) {
+    return {
+      id: nextId(item.isReply ? 'rep' : 'cmt'),
+      text: item.text ?? '',
+      username: item.username ?? 'seguidor',
+      timestamp: new Date(Date.now() + hooks.getClockOffset()).toISOString().replace('Z', '+0000'),
+      like_count: item.like_count ?? 0,
+      hidden: Boolean(item.hidden),
+      replies: (item.replies ?? []).map((r) => makeComment({ ...r, isReply: true })),
+    };
+  }
+
+  /** Busca un comentario (o respuesta) por id; devuelve { list, index, comment }. */
+  function findComment(id) {
+    for (const list of state.comments.values()) {
+      const index = list.findIndex((c) => c.id === id);
+      if (index >= 0) return { list, index, comment: list[index] };
+      for (const parent of list) {
+        const ri = parent.replies.findIndex((r) => r.id === id);
+        if (ri >= 0) return { list: parent.replies, index: ri, comment: parent.replies[ri] };
+      }
+    }
+    return null;
+  }
+
+  /** Borra una publicación (`id`) del perfil simulado; null si no existe. */
+  function removeMedia(id) {
+    const pi = state.published.findIndex((m) => m.id === id);
+    if (pi >= 0) {
+      state.published.splice(pi, 1);
+      state.media.delete(id);
+      return true;
+    }
+    for (const list of state.profileMedia.values()) {
+      const i = list.findIndex((m) => m.id === id);
+      if (i >= 0) {
+        list.splice(i, 1);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Instagram descarga el medio al crear el contenedor: si no es accesible, el contenedor falla. */
   async function checkDownload(url) {
     try {
@@ -113,6 +175,24 @@ export function createSimulator(hooks) {
     } catch {
       return { ok: false, status: 0, contentType: null, bytes: 0 };
     }
+  }
+
+  function deleteMedia(res, acc, id, method, params) {
+    const rule = applyRule('delete_media', params);
+    if (rule) return graphError(res, rule.http ?? 400, rule.error ?? { message: 'Error simulado', code: 1 });
+    // Solo Facebook Login (graph.facebook.com) puede borrar publicaciones.
+    if (acc.kind !== 'fbt') {
+      return graphError(res, 400, { message: 'Unsupported delete request.', code: 100 });
+    }
+    if (state.childIds.has(id)) {
+      return graphError(res, 400, { message: 'Media type not supported', code: -1, error_subcode: 2207073 });
+    }
+    if (!removeMedia(id)) {
+      return graphError(res, 400, { message: 'Unsupported delete request. Object does not exist', code: 100, error_subcode: 33 });
+    }
+    state.comments.delete(id);
+    state.deleted.push({ id, kind: 'media', method });
+    return json(res, 200, { success: true, deleted_id: id });
   }
 
   async function handleGraph(req, res, url, form) {
@@ -200,6 +280,63 @@ export function createSimulator(hooks) {
       return json(res, 200, { data, paging });
     }
 
+    // Comentarios de una publicación
+    if (rest[1] === 'comments' && req.method === 'GET') {
+      const rule = applyRule('list_comments', params);
+      if (rule) return graphError(res, rule.http ?? 400, rule.error ?? { message: 'Error simulado', code: 1 });
+      const all = state.comments.get(rest[0]) ?? [];
+      const limit = Math.max(1, Math.min(Number(params.limit) || 25, 50));
+      const start = Number(params.after) || 0;
+      const next = start + limit;
+      const paging = { cursors: { before: 'b', after: String(next) } };
+      if (next < all.length) paging.next = `${hooks.baseUrl}${url.pathname}?after=${next}`;
+      return json(res, 200, { data: all.slice(start, next).map(commentView), paging });
+    }
+
+    // Responder a un comentario
+    if (rest[1] === 'replies' && req.method === 'POST') {
+      const rule = applyRule('comment_write', params);
+      if (rule) return graphError(res, rule.http ?? 400, rule.error ?? { message: 'Error simulado', code: 1 });
+      const found = findComment(rest[0]);
+      if (!found) return graphError(res, 400, { message: 'Object does not exist', code: 100, error_subcode: 33 });
+      const reply = makeComment({ text: params.message, username: acc.username, isReply: true });
+      found.comment.replies.push(reply);
+      return json(res, 200, { id: reply.id });
+    }
+
+    // Ocultar / mostrar un comentario, o borrado vía POST + method=delete
+    if (rest.length === 1 && req.method === 'POST' && (params.hide !== undefined || params.method === 'delete')) {
+      const found = findComment(rest[0]);
+      if (params.method === 'delete') {
+        const isMedia = !found && (state.media.has(rest[0]) || [...state.profileMedia.values()].some((l) => l.some((m) => m.id === rest[0])));
+        if (isMedia) return deleteMedia(res, acc, rest[0], 'POST', params);
+        const rule = applyRule('comment_write', params);
+        if (rule) return graphError(res, rule.http ?? 400, rule.error ?? { message: 'Error simulado', code: 1 });
+        if (!found) return graphError(res, 400, { message: 'Object does not exist', code: 100, error_subcode: 33 });
+        found.list.splice(found.index, 1);
+        state.deleted.push({ id: rest[0], kind: 'comment', method: 'POST' });
+        return json(res, 200, { success: true });
+      }
+      const rule = applyRule('comment_write', params);
+      if (rule) return graphError(res, rule.http ?? 400, rule.error ?? { message: 'Error simulado', code: 1 });
+      if (!found) return graphError(res, 400, { message: 'Object does not exist', code: 100, error_subcode: 33 });
+      found.comment.hidden = params.hide === 'true';
+      return json(res, 200, { success: true });
+    }
+
+    // Borrar un comentario o una publicación
+    if (rest.length === 1 && req.method === 'DELETE') {
+      const found = findComment(rest[0]);
+      if (found) {
+        const rule = applyRule('comment_write', params);
+        if (rule) return graphError(res, rule.http ?? 400, rule.error ?? { message: 'Error simulado', code: 1 });
+        found.list.splice(found.index, 1);
+        state.deleted.push({ id: rest[0], kind: 'comment', method: 'DELETE' });
+        return json(res, 200, { success: true });
+      }
+      return deleteMedia(res, acc, rest[0], 'DELETE', params);
+    }
+
     // Crear contenedor
     if (rest[1] === 'media' && req.method === 'POST') {
       const rule = applyRule('create_container', params);
@@ -253,6 +390,7 @@ export function createSimulator(hooks) {
         children: String(container.params.children ?? '').split(',').filter(Boolean).map((c) => state.containers.get(c)?.params),
         permalink: `https://www.instagram.com/p/SIM${mediaId}/`,
       };
+      for (const child of String(container.params.children ?? '').split(',').filter(Boolean)) state.childIds.add(child);
       state.media.set(mediaId, entry);
       state.published.push(entry);
       state.quotaUsage += 1;
@@ -310,6 +448,8 @@ export function createSimulator(hooks) {
           containers: [...state.containers.values()],
           published: state.published,
           requests: state.requests,
+          deleted: state.deleted,
+          comments: Object.fromEntries([...state.comments].map(([k, v]) => [k, v.map(commentView)])),
           quotaUsage: state.quotaUsage,
           refreshes: state.refreshes,
           clockOffsetMs: hooks.getClockOffset(),
@@ -336,9 +476,17 @@ export function createSimulator(hooks) {
             like_count: it.like_count ?? 5,
             comments_count: it.comments_count ?? 1,
           });
+          for (let c = 1; c <= (it.children ?? 0); c += 1) state.childIds.add(`${id}_child${c}`);
         }
         state.profileMedia.set(body.igUserId, list);
         return json(res, 200, { ok: true, count: list.length });
+      }
+      if (url.pathname === '/__sim/comments' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const list = state.comments.get(body.mediaId) ?? [];
+        for (const it of body.items ?? []) list.push(makeComment(it));
+        state.comments.set(body.mediaId, list);
+        return json(res, 200, { ok: true, ids: list.map((c) => c.id) });
       }
       if (url.pathname === '/__sim/rules' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
