@@ -14,6 +14,8 @@ export type MediaRow = {
   duration_sec: number | null;
   filename: string;
   created_at: string;
+  /** Fecha en que se borró el archivo en una limpieza manual (la fila se conserva). */
+  deleted_at: string | null;
 };
 
 export type MediaDto = {
@@ -25,8 +27,10 @@ export type MediaDto = {
   width: number | null;
   height: number | null;
   durationSec: number | null;
-  url: string;
+  /** URL pública; null si el medio fue eliminado. */
+  url: string | null;
   createdAt: string;
+  deletedAt: string | null;
 };
 
 export function mediaPublicUrl(publicBaseUrl: string, filename: string): string {
@@ -43,8 +47,9 @@ export function toMediaDto(row: MediaRow, publicBaseUrl: string): MediaDto {
     width: row.width,
     height: row.height,
     durationSec: row.duration_sec,
-    url: mediaPublicUrl(publicBaseUrl, row.filename),
+    url: row.deleted_at ? null : mediaPublicUrl(publicBaseUrl, row.filename),
     createdAt: row.created_at,
+    deletedAt: row.deleted_at,
   };
 }
 
@@ -54,12 +59,12 @@ export const PENDING_POST_STATUSES = ['draft', 'scheduled', 'publishing', 'faile
 export class MediaRepo {
   constructor(private readonly db: DB) {}
 
-  create(input: Omit<MediaRow, 'id' | 'created_at'>): MediaRow {
-    const row: MediaRow = { id: randomUUID(), created_at: new Date().toISOString(), ...input };
+  create(input: Omit<MediaRow, 'id' | 'created_at' | 'deleted_at'>): MediaRow {
+    const row: MediaRow = { id: randomUUID(), created_at: new Date().toISOString(), deleted_at: null, ...input };
     this.db
       .prepare(
-        `INSERT INTO media (id, account_id, kind, mime_type, size_bytes, width, height, duration_sec, filename, created_at)
-         VALUES (@id, @account_id, @kind, @mime_type, @size_bytes, @width, @height, @duration_sec, @filename, @created_at)`,
+        `INSERT INTO media (id, account_id, kind, mime_type, size_bytes, width, height, duration_sec, filename, created_at, deleted_at)
+         VALUES (@id, @account_id, @kind, @mime_type, @size_bytes, @width, @height, @duration_sec, @filename, @created_at, @deleted_at)`,
       )
       .run(row);
     return row;
@@ -92,4 +97,56 @@ export class MediaRepo {
   delete(id: string): boolean {
     return this.db.prepare('DELETE FROM media WHERE id = ?').run(id).changes > 0;
   }
+
+  markDeleted(id: string, at: string): void {
+    this.db.prepare('UPDATE media SET deleted_at = ? WHERE id = ?').run(at, id);
+  }
+
+  /**
+   * Medios que se pueden borrar en una limpieza: no eliminados aún y
+   * - con publicaciones, todas en `published`/`cancelled` y la más reciente (publishedAt/updatedAt)
+   *   anterior a `cutoffIso`; o
+   * - huérfanos (sin publicación) creados antes de `cutoffIso`.
+   * Nunca incluye medios usados por borrador, programada, publicando o fallida.
+   */
+  cleanupCandidates(cutoffIso: string): CleanupCandidate[] {
+    const rows = this.db
+      .prepare(
+        `SELECT m.*,
+                COUNT(p.id) AS post_count,
+                MAX(COALESCE(p.published_at, p.updated_at)) AS last_post_at
+           FROM media m
+           LEFT JOIN post_media pm ON pm.media_id = m.id
+           LEFT JOIN posts p ON p.id = pm.post_id
+          WHERE m.deleted_at IS NULL
+          GROUP BY m.id
+         HAVING (COUNT(p.id) = 0 AND m.created_at < @cutoff)
+             OR (COUNT(p.id) > 0
+                 AND SUM(CASE WHEN p.status IN ('published', 'cancelled') THEN 0 ELSE 1 END) = 0
+                 AND MAX(COALESCE(p.published_at, p.updated_at)) < @cutoff)
+          ORDER BY m.created_at ASC`,
+      )
+      .all({ cutoff: cutoffIso }) as (MediaRow & { post_count: number; last_post_at: string | null })[];
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      filename: r.filename,
+      sizeBytes: r.size_bytes,
+      createdAt: r.created_at,
+      reason: r.post_count === 0 ? 'orphan' : 'old_post',
+      referenceAt: r.post_count === 0 ? r.created_at : (r.last_post_at as string),
+    }));
+  }
 }
+
+export type CleanupCandidate = {
+  id: string;
+  kind: MediaKind;
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+  /** `orphan`: sin publicación; `old_post`: solo publicaciones publicadas/canceladas antiguas. */
+  reason: 'orphan' | 'old_post';
+  /** Fecha usada para decidir la antigüedad. */
+  referenceAt: string;
+};

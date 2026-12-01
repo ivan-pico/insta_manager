@@ -27,6 +27,7 @@ function media(extra: Partial<MediaRow>): MediaRow {
     duration_sec: null,
     filename: 'x.jpg',
     created_at: '',
+    deleted_at: null,
     ...extra,
   };
 }

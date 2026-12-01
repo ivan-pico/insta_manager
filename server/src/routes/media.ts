@@ -8,6 +8,7 @@ import type { AppContext } from '../context.js';
 import { randomToken } from '../crypto.js';
 import { AppError, conflict, notFound } from '../errors.js';
 import { FILENAME_RE, processUpload } from '../media/process.js';
+import { SerialQueue } from '../media/queue.js';
 import { toMediaDto } from '../repos/media.js';
 import { LIMITS } from '../validation/rules.js';
 import { badRequest, parse } from './util.js';
@@ -21,6 +22,8 @@ export async function mediaRoutes(app: FastifyInstance, ctx: AppContext): Promis
   const uploadsDir = path.resolve(ctx.config.UPLOADS_DIR);
   const tmpDir = path.join(uploadsDir, '.tmp');
   await mkdir(tmpDir, { recursive: true });
+  // Procesar (sharp/ffprobe) de uno en uno: dos subidas simultáneas no compiten por la CPU ni la RAM.
+  const processing = new SerialQueue();
 
   app.post('/api/media', async (request, reply) => {
     if (!request.isMultipart()) throw badRequest('La petición debe ser multipart/form-data con un campo "file"');
@@ -53,7 +56,8 @@ export async function mediaRoutes(app: FastifyInstance, ctx: AppContext): Promis
         ]);
       }
 
-      const processed = await processUpload(tmpFile, uploadsDir, ctx.config.FFPROBE_PATH);
+      const upload = tmpFile;
+      const processed = await processing.run(() => processUpload(upload, uploadsDir, ctx.config.FFPROBE_PATH));
       tmpFile = null; // processUpload ya lo ha eliminado o movido
       const row = ctx.media.create({
         account_id: accountId,
