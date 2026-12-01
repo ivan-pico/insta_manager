@@ -488,3 +488,28 @@ img {
   margin: 0;
   font-weight: 600;
 }
+
+/* Publicaciones sincronizadas desde Instagram (solo lectura) */
+.badge-instagram {
+  background: #fce7f3;
+  color: #9d174d;
+}
+@media (prefers-color-scheme: dark) {
+  .badge-instagram {
+    background: #4a1d37;
+    color: #fbcfe8;
+  }
+}
+.ig-thumb {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+  flex: none;
+  background: #ddd;
+}
+.ig-cell {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

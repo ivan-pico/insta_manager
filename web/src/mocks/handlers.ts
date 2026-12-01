@@ -146,6 +146,8 @@ export const handlers = [
         apiMode: body.apiMode ?? 'facebook_login',
         status: 'unverified',
         lastError: null,
+        lastSyncAt: null,
+        lastSyncError: null,
         createdAt: now(),
         updatedAt: now(),
       };
@@ -210,6 +212,43 @@ export const handlers = [
       account.status = 'ok';
       account.updatedAt = now();
       return HttpResponse.json({ account });
+    }),
+  ),
+  http.post(
+    '/api/accounts/:id/sync-media',
+    authed(({ params }) => {
+      const account = findAccount(params.id as string);
+      if (!account) return apiError(404, 'NOT_FOUND', 'Cuenta no encontrada.');
+      const incoming = db.instagramRemote.filter((m) => m.accountId === account.id);
+      let created = 0;
+      for (const m of incoming) {
+        if (!db.instagramMedia.some((x) => x.id === m.id)) {
+          db.instagramMedia.push(m);
+          created += 1;
+        }
+      }
+      account.lastSyncAt = now();
+      account.lastSyncError = null;
+      return HttpResponse.json({
+        account,
+        sync: { fetched: incoming.length, created, updated: incoming.length - created, linked: 0, stopped: 'complete', error: null },
+      });
+    }),
+  ),
+  http.get(
+    '/api/instagram-media',
+    authed(({ request }) => {
+      const url = new URL(request.url);
+      const accountId = url.searchParams.get('accountId');
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      const media = db.instagramMedia.filter((m) => {
+        if (accountId && m.accountId !== accountId) return false;
+        if (from && (!m.publishedAt || m.publishedAt < from)) return false;
+        if (to && (!m.publishedAt || m.publishedAt > to)) return false;
+        return true;
+      });
+      return HttpResponse.json({ media });
     }),
   ),
   http.get(

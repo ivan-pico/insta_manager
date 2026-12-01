@@ -40,7 +40,7 @@ describe('Lista de publicaciones', () => {
     expect(screen.getByTestId('post-row-post_1')).toBeInTheDocument();
     expect(urls.some((u) => u.includes('status=scheduled') && u.includes('accountId=acc_1'))).toBe(true);
 
-    const from = formatInTimeZone(addDays(new Date(), 2), 'Europe/Madrid', 'yyyy-MM-dd');
+    const from = formatInTimeZone(addDays(new Date(), 3), 'Europe/Madrid', 'yyyy-MM-dd');
     fireEvent.change(screen.getByTestId('filter-from'), { target: { value: from } });
     expect(await screen.findByTestId('post-row-post_2')).toBeInTheDocument();
     expect(screen.queryByTestId('post-row-post_1')).not.toBeInTheDocument();

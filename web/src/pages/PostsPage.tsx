@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useActiveAccount } from '../account/ActiveAccount';
 import { errorMessage } from '../api/client';
-import { usePostAction, usePosts } from '../api/hooks';
-import type { Post, PostFilters, PostStatus } from '../api/types';
+import { useInstagramPosts, usePostAction, usePosts } from '../api/hooks';
+import type { InstagramPost, Post, PostFilters, PostStatus, SourceFilter } from '../api/types';
+import { IgThumb, InstagramBadge, igCaption } from '../components/InstagramPost';
 import { captionPreview } from '../components/PostSummary';
 import { useToast } from '../components/Toast';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PostStatusBadge } from '../components/ui';
@@ -106,8 +107,44 @@ function PostRow({ post, timezone, onDelete }: { post: Post; timezone: string; o
   );
 }
 
+function InstagramRow({ post, timezone }: { post: InstagramPost; timezone: string }) {
+  return (
+    <tr data-testid={`ig-row-${post.id}`} data-source="instagram">
+      <td data-label="Estado">
+        <PostStatusBadge status="published" /> <InstagramBadge />
+      </td>
+      <td data-label="Fecha">
+        {post.publishedAt ? formatInTz(post.publishedAt, timezone) : <span className="muted">Sin fecha</span>}
+        <div className="small muted">Publicada</div>
+      </td>
+      <td data-label="Tipo">{POST_TYPE_LABEL[post.type]}</td>
+      <td data-label="Texto" className={styles.captionCell}>
+        <div className="ig-cell">
+          <IgThumb post={post} />
+          <span>{igCaption(post)}</span>
+        </div>
+      </td>
+      <td data-label="Acciones">
+        <div className={`btn-row ${styles.actions}`}>
+          {post.permalink && (
+            <a
+              href={post.permalink}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-sm"
+              data-testid={`ig-permalink-${post.id}`}
+            >
+              Ver en Instagram
+            </a>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 export function PostsPage() {
-  const { activeAccountId, timezone, accounts, isLoading } = useActiveAccount();
+  const { activeAccountId, activeAccount, timezone, accounts, isLoading } = useActiveAccount();
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const remove = usePostAction('remove');
@@ -115,6 +152,8 @@ export function PostsPage() {
 
   const statusParam = params.get('status');
   const status = POST_STATUSES.includes(statusParam as PostStatus) ? (statusParam as PostStatus) : undefined;
+  const sourceParam = params.get('source');
+  const source: SourceFilter | undefined = sourceParam === 'app' || sourceParam === 'instagram' ? sourceParam : undefined;
   const fromDate = params.get('from') ?? '';
   const toDate = params.get('to') ?? '';
 
@@ -124,7 +163,14 @@ export function PostsPage() {
     from: fromDate ? startOfDayUtc(fromDate, timezone) : undefined,
     to: toDate ? endOfDayUtc(toDate, timezone) : undefined,
   };
-  const posts = usePosts(filters, Boolean(activeAccountId));
+  const showApp = source !== 'instagram';
+  // Las de Instagram siempre están "publicadas": se ocultan si se filtra por otro estado.
+  const showInstagram = source !== 'app' && (!status || status === 'published');
+  const posts = usePosts(filters, Boolean(activeAccountId) && showApp);
+  const igPosts = useInstagramPosts(
+    { accountId: filters.accountId, from: filters.from, to: filters.to },
+    Boolean(activeAccountId) && showInstagram,
+  );
 
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -133,10 +179,15 @@ export function PostsPage() {
     setParams(next, { replace: true });
   };
 
-  const sorted = [...(posts.data ?? [])].sort((a, b) =>
-    (postDate(b) ?? b.createdAt).localeCompare(postDate(a) ?? a.createdAt),
-  );
-  const hasFilters = Boolean(status || fromDate || toDate);
+  type Item = { kind: 'app'; post: Post; date: string } | { kind: 'ig'; post: InstagramPost; date: string };
+  const items: Item[] = [
+    ...(showApp ? (posts.data ?? []).map((post): Item => ({ kind: 'app', post, date: postDate(post) ?? post.createdAt })) : []),
+    ...(showInstagram ? (igPosts.data ?? []).map((post): Item => ({ kind: 'ig', post, date: post.publishedAt ?? '' })) : []),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  const pending = (showApp && posts.isPending) || (showInstagram && igPosts.isPending);
+  const failedQuery = (showApp && posts.isError ? posts : null) ?? (showInstagram && igPosts.isError ? igPosts : null);
+  const hasFilters = Boolean(status || fromDate || toDate || source);
+  const notSynced = showInstagram && Boolean(activeAccount) && !activeAccount?.lastSyncAt;
 
   return (
     <>
@@ -189,6 +240,20 @@ export function PostsPage() {
             data-testid="filter-to"
           />
         </div>
+        <div className="field">
+          <label htmlFor="filter-source">Origen</label>
+          <select
+            id="filter-source"
+            className="select"
+            value={source ?? ''}
+            onChange={(e) => setFilter('source', e.target.value)}
+            data-testid="filter-source"
+          >
+            <option value="">Todas</option>
+            <option value="app">Creadas en la app</option>
+            <option value="instagram">Instagram</option>
+          </select>
+        </div>
         {hasFilters && (
           <button
             type="button"
@@ -207,13 +272,20 @@ export function PostsPage() {
         <EmptyState title="No hay cuentas">
           <Link to="/cuentas">Añade una cuenta de Instagram</Link> para crear publicaciones.
         </EmptyState>
-      ) : posts.isPending ? (
+      ) : pending ? (
         <LoadingState label="Cargando publicaciones…" />
-      ) : posts.isError ? (
-        <ErrorState error={posts.error} onRetry={() => void posts.refetch()} />
-      ) : sorted.length === 0 ? (
+      ) : failedQuery ? (
+        <ErrorState error={failedQuery.error} onRetry={() => void failedQuery.refetch()} />
+      ) : items.length === 0 ? (
         <EmptyState title={hasFilters ? 'Ninguna publicación coincide con los filtros' : 'Aún no hay publicaciones'}>
-          {!hasFilters && <Link to="/publicaciones/nueva">Crea la primera</Link>}
+          {notSynced ? (
+            <p data-testid="posts-not-synced">
+              Todavía no se han sincronizado las publicaciones de Instagram. Ve a <Link to="/cuentas">Cuentas</Link> y
+              pulsa «Sincronizar publicaciones» para traer las que ya tienes en tu perfil.
+            </p>
+          ) : (
+            !hasFilters && <Link to="/publicaciones/nueva">Crea la primera</Link>
+          )}
         </EmptyState>
       ) : (
         <div className={`card ${styles.tableCard}`}>
@@ -229,9 +301,13 @@ export function PostsPage() {
               </tr>
             </thead>
             <tbody>
-              {sorted.map((p) => (
-                <PostRow key={p.id} post={p} timezone={timezone} onDelete={setToDelete} />
-              ))}
+              {items.map((it) =>
+                it.kind === 'app' ? (
+                  <PostRow key={it.post.id} post={it.post} timezone={timezone} onDelete={setToDelete} />
+                ) : (
+                  <InstagramRow key={it.post.id} post={it.post} timezone={timezone} />
+                ),
+              )}
             </tbody>
           </table>
         </div>

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchMe } from './client';
-import { accountsApi, postsApi, storageApi } from './endpoints';
+import { accountsApi, instagramMediaApi, postsApi, storageApi } from './endpoints';
 import type { AccountInput, Post, PostFilters, PostInput } from './types';
 
 export const queryKeys = {
@@ -9,6 +9,7 @@ export const queryKeys = {
   publishingLimit: (id: string) => ['accounts', id, 'publishing-limit'] as const,
   posts: ['posts'] as const,
   postList: (filters: PostFilters) => ['posts', 'list', filters] as const,
+  instagramMedia: (filters: object) => ['posts', 'instagram', filters] as const,
   post: (id: string) => ['posts', 'detail', id] as const,
   storage: ['storage'] as const,
   cleanupPreview: (days: number) => ['storage', 'cleanup-preview', days] as const,
@@ -38,6 +39,26 @@ export function usePosts(filters: PostFilters, enabled = true) {
     enabled,
     // Mientras haya algo publicándose se consulta el resultado (el servidor publica en segundo plano).
     refetchInterval: (query) => (query.state.data?.some((p) => p.status === 'publishing') ? 2000 : false),
+  });
+}
+
+/** Publicaciones de Instagram sincronizadas (solo lectura). Cuelgan de ['posts'] para invalidarse con ellas. */
+export function useInstagramPosts(filters: { accountId?: string; from?: string; to?: string }, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.instagramMedia(filters),
+    queryFn: () => instagramMediaApi.list(filters),
+    enabled,
+  });
+}
+
+export function useSyncMedia() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => accountsApi.syncMedia(id),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts });
+      void qc.invalidateQueries({ queryKey: queryKeys.posts });
+    },
   });
 }
 
