@@ -204,11 +204,13 @@ Con Unified Login los permisos se llaman `instagram_*`, no `instagram_business_*
 | La app es solo para cuentas que **tú posees o gestionas** | **Standard Access** | **No necesaria** |
 | La app da servicio a cuentas de **otras empresas** | Advanced Access y app en modo Live | Obligatoria, con verificación del negocio |
 
-El bloque **4. Complete App Review** del panel y el botón **Become a Tech Provider** del Dashboard **no hacen falta** para uso propio.
+El bloque **4. Complete App Review** del panel y el botón **Become a Tech Provider** del Dashboard **no hacen falta** para uso propio. El propio panel lo dice: *"You can skip this step if you're a direct developer who only builds for your own Instagram businesses"*.
 
 ### 4.3 Webhooks
 
-El bloque **3. Configure webhooks** no hace falta para publicar. Sirve para recibir avisos de comentarios y mensajes (fases futuras).
+El bloque **3. Configure webhooks** no hace falta para publicar: deja vacíos **Callback URL** y **Verify token**, y el interruptor *Webhook Subscription* de la cuenta en **Off**. Sirve para recibir avisos de comentarios y mensajes (fases futuras).
+
+> **Resumen de URLs que pide el panel.** Mientras la app siga *Unpublished* y solo publique en tu cuenta, **ninguna es obligatoria**: ni la Redirect URL ([3.4](#crear-app-meta)), ni las de webhooks, ni las de *App settings → Basic* (Privacy policy, Terms of Service, Data deletion, App domains). La única que Meta acaba exigiendo, para publicar la app o pedir revisión, es la **Privacy policy URL**.
 
 ---
 
@@ -248,7 +250,7 @@ El `igUserId` es el número que identifica la **cuenta profesional** de Instagra
 
 Formas de obtenerlo:
 
-1. **En el panel**, si aparece junto al nombre de la cuenta en **2. Generate access tokens**.
+1. **En el panel** (lo más fácil): en **2. Generate access tokens**, el número que sale debajo del nombre de la cuenta, en la columna *Instagram account*.
 2. **Con el token**: abre esta dirección en el navegador, sustituyendo el token, y **no compartas esa URL**, porque lleva el token dentro:
    ```
    https://graph.facebook.com/v27.0/me/assigned_instagram_accounts?access_token=<TU_TOKEN>
