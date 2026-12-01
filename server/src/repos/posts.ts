@@ -330,6 +330,30 @@ export class PostsRepo {
     );
   }
 
+  /** Publicaciones de la app enlazadas con un medio de Instagram (misma cuenta e ig_media_id). */
+  listByIgMedia(accountId: string, igMediaId: string): PostWithMedia[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM posts WHERE account_id = ? AND ig_media_id = ?')
+        .all(accountId, igMediaId) as PostRow[]
+    ).map((r) => this.withMedia(r)!);
+  }
+
+  /** Marca como borradas de Instagram las publicaciones enlazadas (siguen `published`: se conserva el historial). */
+  markDeletedOnInstagram(accountId: string, igMediaId: string, at: string): string[] {
+    const ids = (
+      this.db
+        .prepare('SELECT id FROM posts WHERE account_id = ? AND ig_media_id = ? AND deleted_on_instagram_at IS NULL')
+        .all(accountId, igMediaId) as { id: string }[]
+    ).map((r) => r.id);
+    this.db
+      .prepare(
+        'UPDATE posts SET deleted_on_instagram_at = ?, updated_at = ? WHERE account_id = ? AND ig_media_id = ? AND deleted_on_instagram_at IS NULL',
+      )
+      .run(at, at, accountId, igMediaId);
+    return ids;
+  }
+
   /** Resumen de las publicaciones de una cuenta (para avisar antes de borrarla). */
   usageByAccount(accountId: string): { total: number; pending: number; published: number } {
     const row = this.db

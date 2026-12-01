@@ -20,6 +20,7 @@ import { AppError } from './errors.js';
 import { configureSharp } from './media/queue.js';
 import { accountRoutes } from './routes/accounts.js';
 import { authRoutes } from './routes/auth.js';
+import { instagramContentRoutes } from './routes/instagram-content.js';
 import { mediaRoutes } from './routes/media.js';
 import { postRoutes } from './routes/posts.js';
 import { storageRoutes } from './routes/storage.js';
@@ -148,6 +149,7 @@ export async function buildApp(config: Config, opts: BuildOptions = {}): Promise
       await mediaRoutes(scope, ctx);
       await storageRoutes(scope, ctx);
       await postRoutes(scope, ctx, scheduler);
+      await instagramContentRoutes(scope, ctx);
 
       if (webDist && indexHtml) {
         const sendIndex = (_request: FastifyRequest, reply: FastifyReply) =>

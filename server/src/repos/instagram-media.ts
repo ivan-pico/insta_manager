@@ -150,6 +150,21 @@ export class InstagramMediaRepo {
     return { created, updated, linked };
   }
 
+  get(id: string): InstagramMediaRow | undefined {
+    return this.db.prepare('SELECT * FROM instagram_media WHERE id = ?').get(id) as InstagramMediaRow | undefined;
+  }
+
+  /** Fila de una publicación de Instagram por cuenta + id de Instagram (con o sin post enlazado de la app). */
+  findByIgId(accountId: string, igMediaId: string): InstagramMediaRow | undefined {
+    return this.db
+      .prepare('SELECT * FROM instagram_media WHERE account_id = ? AND ig_media_id = ?')
+      .get(accountId, igMediaId) as InstagramMediaRow | undefined;
+  }
+
+  delete(id: string): boolean {
+    return this.db.prepare('DELETE FROM instagram_media WHERE id = ?').run(id).changes > 0;
+  }
+
   knownIds(accountId: string, igMediaIds: string[]): Set<string> {
     if (igMediaIds.length === 0) return new Set();
     const marks = igMediaIds.map(() => '?').join(',');
