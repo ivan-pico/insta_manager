@@ -297,8 +297,9 @@ contenido_sudoers() {
     local sc="$1"
     cat <<EOF
 # Insta Manager: permite a $USUARIO reiniciar/consultar SOLO este servicio sin contraseña.
+# 'status' se excluye a propósito: abre un paginador (less) desde el que se podría obtener una shell de root.
 # Gestionado por setup-servidor.sh. Quitar con --desinstalar.
-$USUARIO ALL=(root) NOPASSWD: $sc restart insta-manager, $sc status insta-manager, $sc is-active insta-manager
+$USUARIO ALL=(root) NOPASSWD: $sc restart insta-manager, $sc is-active insta-manager
 EOF
 }
 
@@ -711,12 +712,12 @@ instalar() {
     # ---- 9
     paso 9 "Permiso sudo limitado para reiniciar la app…"
     info "Para que el despliegue (desde tu máquina, como $USUARIO) reinicie la app sin contraseña,"
-    info "se crea $SUDOERS_FILE (0440) que permite a $USUARIO, SIN contraseña y SOLO, estos 3 comandos:"
+    info "se crea $SUDOERS_FILE (0440) que permite a $USUARIO, SIN contraseña y SOLO, estos 2 comandos:"
     local sc
     sc="$(command -v systemctl || echo /usr/bin/systemctl)"
     info "  $sc restart insta-manager"
-    info "  $sc status insta-manager"
     info "  $sc is-active insta-manager"
+    info "(Para ver el estado usa: systemctl status insta-manager, sin sudo.)"
     info "No da acceso root general ni permite tocar otros servicios. Se valida con visudo -cf antes de instalarlo."
     contenido_sudoers "$sc" >"$TMP/sudoers.nuevo"
     if [[ -f "$SUDOERS_FILE" ]] && cmp -s "$SUDOERS_FILE" "$TMP/sudoers.nuevo"; then
