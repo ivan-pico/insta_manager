@@ -82,7 +82,9 @@ if (( SKIP_BUILD )); then
   log "1/4 Build omitido (--skip-build)"
 else
   log "1/4 Build local"
-  run npm ci
+  # --ignore-scripts: los módulos nativos (better-sqlite3, argon2, sharp) traen binarios
+  # precompilados N-API; así no depende de un node-gyp/compilador local.
+  run npm ci --ignore-scripts --no-audit --no-fund
   run npm run build -w server -w web
 fi
 if (( ! DRY_RUN )) && [[ ! -f server/dist/index.js || ! -f server/dist/scripts/backup.js || ! -f web/dist/index.html ]]; then
