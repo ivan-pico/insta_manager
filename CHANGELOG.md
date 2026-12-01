@@ -55,3 +55,12 @@ Primera versión: publicar y programar contenido en Instagram.
 - El límite de login cuenta también los accesos correctos (5 cada 15 min por IP).
 - El límite diario de Instagram (código 9 / 2207042) deja la publicación en error sin reintento automático.
 - Tras un error transitorio en «Publicar ahora» la publicación aparece como «Programada» sin fecha hasta el reintento.
+
+## Sin publicar — Ajustes por secciones
+### Añadido
+- Ajustes organizado en secciones con URL propia (`/ajustes/usuario|almacenamiento|sistema|cuentas|agente-ia`; `/ajustes` redirige a la primera). Navegación lateral en escritorio y desplegable en móvil.
+- Sección «Sistema» (solo lectura) y `GET /api/system/info` (requiere sesión; sin secretos).
+- Sección «Agente IA»: solo interfaz, deshabilitada y marcada «Próximamente». Diseño en `docs/AGENTE_IA.md`.
+- Pruebas: servidor, web y `e2e/tests/11-ajustes.spec.ts`.
+### Cambiado
+- Contraseña y cierre de sesión pasan a «Mi usuario» y el almacenamiento a su propia sección (mismos `data-testid`).
