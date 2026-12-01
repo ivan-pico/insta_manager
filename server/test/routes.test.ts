@@ -59,7 +59,7 @@ describe('salud', () => {
   it('GET /api/health sin sesión', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ status: 'ok', version: '0.2.0' });
+    expect(res.json()).toEqual({ status: 'ok', version: '0.3.0' });
   });
 
   it('rutas desconocidas de /api → 404 con formato de error', async () => {

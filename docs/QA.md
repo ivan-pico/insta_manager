@@ -365,6 +365,82 @@ Esperado: las publicaciones y cuentas aparecen y «Probar conexión» funciona (
 
 Resultado: [ ] OK  [ ] Falla  Notas: ________________
 
+#### QA-M19 Duplicados y cuentas no listas
+
+1. Añade una segunda cuenta con el **mismo ID de Instagram** que una existente.
+2. Edita otra cuenta y ponle el ID de la primera.
+3. En una cuenta «Sin verificar» o en «Error» abre «Nueva publicación» e intenta programar o publicar ahora.
+
+Esperado: el alta y la edición se rechazan con «Ya existe una cuenta con ese ID de Instagram» en el formulario. En el editor aparece un aviso («aún no está verificada» o «está en error») y los botones «Programar» y «Publicar ahora» están desactivados; «Guardar borrador» sigue disponible.
+
+Resultado: [ ] OK  [ ] Falla  Notas: ________________
+
+#### QA-M20 Varias cuentas: todas a la vez, medios y borrado de cuenta
+
+1. Con dos cuentas, elige «Todas las cuentas» en el selector: Publicaciones, Calendario y Panel muestran el nombre de la cuenta en cada elemento.
+2. En el editor sube una imagen para la cuenta A, cambia el desplegable a la cuenta B y comprueba el aviso.
+3. En Cuentas pulsa «Eliminar» sobre una cuenta con publicaciones pendientes.
+
+Esperado: el paso 2 quita la imagen con un aviso (los medios pertenecen a la cuenta con la que se subieron). El diálogo del paso 3 indica cuántas publicaciones pendientes y cuántos medios (con su tamaño) se borrarán; tras confirmar, los archivos desaparecen del disco.
+
+Resultado: [ ] OK  [ ] Falla  Notas: ________________
+
+#### QA-M21 Pausa por límite de uso y cuota (cuenta real)
+
+Solo si puedes provocarlo (cuota diaria casi agotada, o un rate limit real): programa varias publicaciones a la misma hora en dos cuentas.
+
+Esperado: la cuenta limitada pasa a «en pausa hasta …» (Cuentas y Panel); sus publicaciones siguen «Programadas» (no «Fallidas») y se reanudan solas al terminar la pausa; la otra cuenta publica con normalidad.
+
+Resultado: [ ] OK  [ ] Falla  Notas: ________________
+
+#### QA-M22 Borrar una publicación de Instagram (Facebook Login)
+
+Requisitos: cuenta con Facebook / Unified Login, permiso `instagram_manage_contents` en el token ([guía](CONFIGURACION_INSTAGRAM.md#permisos-borrado)) y una publicación **de prueba** creada para esto.
+
+1. En Publicaciones localiza una publicación de prueba (sincronizada o creada en la app) y pulsa «Borrar de Instagram».
+2. Comprueba el diálogo: miniatura, fecha, texto y el aviso de que es irreversible. El botón de confirmar está desactivado. Escribe `borrar` (minúsculas) y luego `BORRAR`.
+3. Confirma y abre el perfil en Instagram.
+4. Si era una publicación creada en la app, abre su detalle.
+5. Repite con un **carrusel** de prueba.
+
+Esperado: tras confirmar desaparece de la lista (o, si se creó en la app, queda marcada «Borrada de Instagram» y conserva su historial) y ya no existe en Instagram. El botón solo se activa con `BORRAR` exacto y no se usa ningún cuadro de confirmación del navegador. El carrusel se borra entero.
+
+Anota aquí el método con el que respondió Meta (Cuentas no lo muestra; consulta el log: línea «Publicación borrada de Instagram», campo `via`: `DELETE` o `POST`): ________________
+
+Resultado: [ ] OK  [ ] Falla  Notas: ________________
+
+#### QA-M23 Borrar: Instagram Login, permiso que falta y elementos no borrables
+
+1. Con una cuenta de **Instagram Login** abre una publicación publicada.
+2. Con una cuenta de Facebook Login **sin** el permiso `instagram_manage_contents` en el token, intenta borrar una publicación de prueba.
+3. (Opcional) Intenta borrar un elemento suelto de un carrusel o un anuncio con una llamada directa a la API.
+
+Esperado: 1) no hay botón «Borrar de Instagram» y se explica por qué. 2) el diálogo muestra «Falta el permiso instagram_manage_contents en la app de Meta; añádelo y genera un token nuevo» y la publicación sigue en su sitio; tras añadir el permiso y un token nuevo, funciona. 3) error «Instagram no permite borrar este elemento…».
+
+Resultado: [ ] OK  [ ] Falla  Notas: ________________
+
+#### QA-M24 Comentarios: leer y responder
+
+Requisitos: permisos de comentarios ([guía](CONFIGURACION_INSTAGRAM.md#permisos-borrado)) y una publicación de prueba con 2-3 comentarios (uno con respuesta), desde otra cuenta.
+
+1. Abre el detalle de una publicación publicada (creada en la app o sincronizada: «Publicaciones» → pulsa el texto).
+2. Comprueba el panel «Comentarios»: autor, fecha y respuestas anidadas. Si hay más de 25, «Cargar más comentarios».
+3. Pulsa «Responder», escribe y envía.
+
+Esperado: los comentarios coinciden con Instagram; la respuesta aparece bajo el comentario y también en Instagram. Funciona con ambos tipos de conexión.
+
+Resultado: [ ] OK  [ ] Falla  Notas: ________________
+
+#### QA-M25 Comentarios: ocultar, mostrar y borrar
+
+1. En un comentario de prueba pulsa «Ocultar»; comprueba en Instagram que ya no se ve (para los demás); pulsa «Mostrar».
+2. Pulsa «Borrar» en otro comentario de prueba: cancela, y vuelve a pulsar y confirma.
+3. Quita a propósito el permiso de comentarios del token y abre el panel.
+
+Esperado: el comentario oculto lleva la etiqueta «Oculto» y el botón cambia a «Mostrar»; el borrado pide confirmación y la cancelación no borra; sin permiso, el panel muestra el aviso con el nombre del permiso que falta.
+
+Resultado: [ ] OK  [ ] Falla  Notas: ________________
+
 ### 5.3 Cierre
 
 - [ ] Todas las publicaciones de prueba se han borrado de Instagram.
@@ -374,6 +450,7 @@ Resultado: [ ] OK  [ ] Falla  Notas: ________________
 ## 6. Lo que las pruebas automáticas no cubren
 
 - El comportamiento real de Instagram: aceptación de formatos y códecs, tiempos de procesamiento, permisos de la app, revisión de Meta, cuota real y mensajes de error reales. El simulador solo reproduce el flujo y los errores documentados.
+- El borrado real de publicaciones y los comentarios contra Meta (QA-M22 a QA-M25): el simulador reproduce las respuestas documentadas, incluida la duda sobre `DELETE` frente a `POST` (el cliente prueba `DELETE` y reintenta con `POST` si no se admite).
 - Que el token de sistema de Unified Login funcione de verdad contra `graph.facebook.com` para perfil, publicación y cuota: el simulador acepta tokens `fbt_…`, pero solo QA-M02 a QA-M06 con la cuenta real lo confirman.
 - Descarga de los medios desde la infraestructura de Instagram (HTTPS válido, DNS público, proxy, límites de subida del proxy inverso): solo la prueba manual QA-M01 lo comprueba.
 - Reinicios reales del proceso a mitad de publicación (QA-M15); lo cubren los tests del programador con un reinicio simulado, no el E2E.

@@ -16,4 +16,4 @@ Aplicación web para gestionar cuentas de Instagram. Primera fase: **publicar y 
 - [QA: estrategia de pruebas y plan manual](docs/QA.md)
 
 ## Estado
-En desarrollo (v0.2.0). Seguimiento de tareas en ClickUp → carpeta *Insta Manager*.
+En desarrollo (v0.3.0). Seguimiento de tareas en ClickUp → carpeta *Insta Manager*.
