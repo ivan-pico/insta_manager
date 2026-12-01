@@ -177,3 +177,17 @@ Panel en el detalle de una publicación publicada (creada en la app o sincroniza
 
 ## Datos de la API simulada (MSW)
 Con `VITE_USE_MOCKS=true`: usuario `admin` / contraseña `admin1234`. Cuentas `acc_1` (@mi_cuenta, Europe/Madrid) y `acc_2` (@mi_tienda, token a punto de caducar). Publicaciones `post_1`…`post_6` en todos los estados (ver `src/mocks/db.ts`).
+
+## Ajustes por secciones (`/ajustes/<seccion>`: usuario, almacenamiento, sistema, cuentas, agente-ia)
+| testid | Elemento |
+|---|---|
+| `settings-nav` | Navegación lateral (escritorio) |
+| `settings-nav-usuario`, `settings-nav-almacenamiento`, `settings-nav-sistema`, `settings-nav-cuentas`, `settings-nav-agente-ia` | Enlaces de cada sección |
+| `settings-nav-select` | Desplegable de secciones (móvil) |
+| `settings-usuario` | Sección Mi usuario (contiene `password-*` y `logout-button`) |
+| `system-section`, `system-version`, `system-health` (`data-status`), `system-timezone`, `system-basepath`, `system-publicurl`, `system-scheduler`, `system-sync`, `system-thresholds`, `system-backups`, `system-ffprobe` | Sección Sistema (solo lectura) |
+| `settings-accounts`, `settings-accounts-link` | Sección Cuentas de Instagram y su enlace a `/cuentas` |
+| `ai-section`, `ai-soon-badge`, `ai-intro`, `ai-form` | Agente IA: sección, distintivo «Próximamente», explicación y formulario |
+| `ai-enabled`, `ai-provider`, `ai-model`, `ai-model-custom`, `ai-base-url`, `ai-api-key`, `ai-language`, `ai-hashtags`, `ai-max-chars`, `ai-monthly-limit`, `ai-tone`, `ai-template`, `ai-feature-<caption\|hashtags\|translate\|besttime>` | Controles (todos deshabilitados) |
+| `ai-test`, `ai-save` | «Probar conexión» y «Guardar» (deshabilitados, tooltip «Disponible próximamente») |
+| `ai-preview`, `ai-preview-button` | Vista previa estática del botón «✨ Generar descripción con IA» |

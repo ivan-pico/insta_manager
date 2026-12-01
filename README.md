@@ -13,6 +13,7 @@ Aplicación web para gestionar cuentas de Instagram. Primera fase: **publicar y 
 - [Contrato de la API interna](docs/API.md)
 - [Configurar la cuenta de Instagram](docs/CONFIGURACION_INSTAGRAM.md)
 - [Despliegue](docs/DESPLIEGUE.md) (VPS sin Docker con systemd + nginx, bajo subruta; o Docker)
+- [Agente IA: diseño propuesto](docs/AGENTE_IA.md) (solo interfaz por ahora)
 - [QA: estrategia de pruebas y plan manual](docs/QA.md)
 
 ## Estado

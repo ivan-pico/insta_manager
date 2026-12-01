@@ -39,14 +39,14 @@ describe('aviso de almacenamiento', () => {
 
 describe('Ajustes → Almacenamiento', () => {
   it('muestra el uso y el disco', async () => {
-    renderApp('/ajustes');
+    renderApp('/ajustes/almacenamiento');
     expect(await screen.findByTestId('storage-uploads')).toHaveTextContent('12 archivos');
     expect(screen.getByTestId('storage-disk')).toHaveTextContent('70');
   });
 
   it('vista previa, confirmación y borrado', async () => {
     db.cleanupItems = [item('med_1', 100, 2_000_000), item('med_2', 120, 3_000_000), item('med_3', 10, 500_000)];
-    const { user } = renderApp('/ajustes');
+    const { user } = renderApp('/ajustes/almacenamiento');
     await screen.findByTestId('storage-section');
     expect(screen.queryByTestId('cleanup-result')).not.toBeInTheDocument();
 
@@ -71,7 +71,7 @@ describe('Ajustes → Almacenamiento', () => {
 
   it('antigüedad personalizada y resultado vacío', async () => {
     db.cleanupItems = [item('med_1', 100, 1000)];
-    const { user } = renderApp('/ajustes');
+    const { user } = renderApp('/ajustes/almacenamiento');
     await user.selectOptions(await screen.findByTestId('cleanup-age'), 'custom');
     const input = screen.getByTestId('cleanup-custom');
     await user.clear(input);

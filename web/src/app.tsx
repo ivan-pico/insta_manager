@@ -16,7 +16,7 @@ import { InstagramPostPage } from './pages/InstagramPostPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PostsPage } from './pages/PostsPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, settingsRoutes } from './pages/SettingsPage';
 
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
@@ -35,7 +35,7 @@ export const routes: RouteObject[] = [
       { path: 'instagram/:id', element: <InstagramPostPage /> },
       { path: 'calendario', element: <CalendarPage /> },
       { path: 'cuentas', element: <AccountsPage /> },
-      { path: 'ajustes', element: <SettingsPage /> },
+      { path: 'ajustes', element: <SettingsPage />, children: settingsRoutes },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
