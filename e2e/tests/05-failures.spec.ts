@@ -113,7 +113,7 @@ test.describe('Fallos de Instagram', () => {
     await expect(page.getByTestId(`account-alert-${account.id}`)).toContainText('access token');
   });
 
-  test('QA-044 cuota agotada (error de límite de Instagram) se muestra como fallo con el mensaje de Instagram', async ({ request }) => {
+  test('QA-044 cuota agotada (error de límite de Instagram) pausa la cuenta y reprograma con el mensaje de Instagram', async ({ request }) => {
     await sim.rules({
       op: 'media_publish',
       match: { caption: 'CUOTA' },
@@ -122,8 +122,13 @@ test.describe('Fallos de Instagram', () => {
       error: { message: 'The daily posting limit has been reached.', code: 9, error_subcode: 2207042 },
     });
     const id = await publishNow(request, 'CUOTA');
-    const failed = await waitForStatus(request, id, 'failed');
-    expect(failed.lastError).toContain('The daily posting limit has been reached.');
+    // Límite diario: no es un fallo; la cuenta se pausa y la publicación vuelve a «programada».
+    const paused = await waitForStatus(request, id, 'scheduled');
+    expect(paused.lastError).toContain('The daily posting limit has been reached.');
+    expect(paused.lastError).toContain('en pausa');
+    expect(paused.attempts).toBe(0);
+    const acc = (await (await request.get(`/api/accounts/${account.id}`)).json()) as { account: { pausedUntil: string | null } };
+    expect(acc.account.pausedUntil).not.toBeNull();
   });
 
   test('QA-045 eliminar una publicación fallida', async ({ page, request }) => {
